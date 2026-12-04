@@ -1,2 +1,40 @@
 # KnotCanvas
-KnotCanvas is a powerful Windows app for creating, editing, and converting Alpha Patterns. Turn photos, drawings, text, and creative ideas into detailed, fully editable patterns. Design everything from classic friendship bracelets to large-scale pixel-art macramé projects, with smart tools, knot instructions, and material calculations.
+
+KnotCanvas is a browser-based alpha-pattern grid editor built with React, TypeScript, and Vite. Create a blank grid or convert a local image, edit its colors, inspect alternating row color runs, and download the result. It is not currently a packaged Windows desktop application.
+
+## Run locally
+
+Use a recent Node.js release with TypeScript type-stripping support (for example Node 24) and npm:
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the URL printed by Vite. Other available commands:
+
+```sh
+npm test          # engine tests using node:test
+npm run lint      # oxlint
+npm run build     # TypeScript build check and Vite production build
+npm run preview   # serve an existing production build locally
+```
+
+## Current workflow
+
+1. Set width and height and choose **New blank pattern**, or choose an image and convert it with the dimensions, palette and dithering options.
+2. Select or add a palette color; use Brush, Fill or Pick on the canvas. Undo and redo are available during the session.
+3. Use **Save project** to download a `.knotcanvas` file. This is versioned JSON, **not a ZIP archive**. Open it later using **Open project**.
+4. Export SVG, CSV or PNG, or use **Print / PDF** for the browser's print dialog. PDF depends on the browser's print-to-PDF capability; it is not a professional PDF export.
+
+The app attempts localStorage recovery, but it is dependent on the browser profile and its storage policy; it is not a backup. Keep downloaded project files. Image and project processing in the application occurs locally in the browser; there is no application backend or upload implementation in this repository. Browser behavior, extensions and hosting still affect privacy.
+
+New patterns and image conversions are limited to 250,000 cells, as are project serialization, reopening, SVG and CSV. Other project and browser storage limits still apply; see the [product specification](docs/PRODUCT_SPECIFICATION.md). Color runs describe visible grid colors, not complete working-thread or physical knotting instructions.
+
+## Documentation
+
+- [Product specification](docs/PRODUCT_SPECIFICATION.md)
+- [Architecture and project format](docs/ARCHITECTURE.md)
+- [Alpha pattern engine](docs/ALPHA_PATTERN_ENGINE.md)
+- [Image conversion](docs/IMAGE_CONVERSION.md)
+- [Test strategy](docs/TEST_STRATEGY.md)
