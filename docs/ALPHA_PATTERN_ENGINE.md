@@ -18,4 +18,4 @@ These are **visible-color runs**, not complete working-thread or physical knotti
 
 ## Next steps
 
-Introduce an explicit thread and knot model with validation against real construction techniques before claiming physical instructions; add estimates only with documented assumptions. Expand tests for edge cases and user-visible instruction rendering.
+The thread and knot model is specified in draft in [CONSTRUCTION_MODEL.md](CONSTRUCTION_MODEL.md). No code implements it. It also replaces the assumption above that base strings always equal the pattern width with an explicit orientation setting.

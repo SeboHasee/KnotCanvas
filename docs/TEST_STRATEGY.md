@@ -2,13 +2,21 @@
 
 ## Existing automated coverage
 
-`npm test` invokes Node's built-in test runner with `--experimental-strip-types` over `src/engine/*.test.ts`; use a Node version supporting that flag (for example Node 24). The repository currently has three engine test files:
+`npm test` invokes Node's built-in test runner with `--experimental-strip-types` over `src/**/*.test.ts`:
 
-- `pattern.test.ts`: creation, validation, alternating traversal, runs, reconstruction, counts and malformed input.
-- `conversion.test.ts`: transparency, resizing, palette bounds/determinism, quantizers, dithering and invalid input.
-- `project.test.ts`: JSON round trips and validation/bounds, SVG escaping, CSV content and spreadsheet-formula protection.
+- `engine/pattern.test.ts`: creation, validation, alternating traversal, runs, reconstruction, counts and malformed input.
+- `engine/conversion.test.ts`: transparency, resizing, palette bounds/determinism, quantizers, dithering and invalid input.
+- `engine/project.test.ts`: JSON round trips and validation/bounds, SVG escaping, CSV content and spreadsheet-formula protection.
+- `editor/tools.test.ts`: dimension limits, flood fill, line drawing, palette IDs and file-name cleaning.
+- `i18n/i18n.test.ts`: lookup, placeholders, locale fallback and well-formed strings.
 
-These are engine tests, not browser UI or end-to-end tests. Their presence does not by itself establish that they pass in a particular environment.
+`cargo test` in `src-tauri` covers the desktop shell: file-name and extension validation, atomic writes, and portable-mode folder resolution including the unwritable case.
+
+`scripts/smoke-test.mjs` drives a built desktop executable through WebDriver: the editor renders, the desktop platform layer is active, an edit updates the UI, the native save command is reachable and rejects invalid input, and recovery is written. `scripts/smoke-test-windows.ps1` wraps it on Windows with a silent install, uninstall and a portable-mode run.
+
+CI (`.github/workflows/ci.yml`) runs the unit tests, lint and web build on Linux, and the Rust checks, Windows build and smoke test on a Windows runner, on every push.
+
+There are no React component tests. Native dialogs, the close prompt and printing are not automated. The presence of tests does not by itself establish that they pass in a particular environment.
 
 ## Commands
 
@@ -20,6 +28,7 @@ npm test
 npm run lint
 npm run build
 npm run preview
+cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 `npm run build` runs `tsc -b` and `vite build`; `preview` serves an already-built bundle. `npm run dev` starts the development server. Run the relevant commands after changes and report actual results, including failures; do not infer passing status from the existence of tests or `dist`.
@@ -34,6 +43,10 @@ npm run preview
 6. Exercise boundaries carefully: check creation, conversion, open and recovery at and above 4,096 cells per axis and 250,000 total. Verify project validation separately enforces the total, but not the per-axis limit. Check the 4,096-color palette limit, 24 MiB file-input and 8 Mi code-unit parser limits, and 256-code-unit name inputs. Using a disposable near-limit project, check that a change exceeding serialization limits is rejected without changing the pattern, and that save failures are reported.
 7. With disposable data, confirm a valid version-1 project above the per-axis limit is rejected by the editor. Put the same project in recovery and verify it remains untouched and automatic recovery writes are blocked until explicit replacement.
 
+## Manual Windows checks
+
+The per-release-candidate checklist for a real Windows 11 PC, and the clean-VM checks for a missing WebView2 runtime, are in [Windows release](WINDOWS_RELEASE.md).
+
 ## Gaps and next steps
 
-There are no automated UI, accessibility, browser compatibility, performance or Windows installer tests in the repository. Add browser integration tests for pointer editing, recovery, downloads, conversion and print; cover per-axis, total-cell, text and file-size boundaries and error handling. Measure the main-thread cost of per-change serialization and memory use on representative large inputs. Actual physical validation of alpha construction guidance remains future work.
+There are no component-level UI, accessibility, browser compatibility or performance tests. GitHub runners already have WebView2 and run Windows Server, so they cannot show behaviour on a clean Windows 10 or 11 PC. Measure the main-thread cost of per-change serialization and memory use on representative large inputs. The construction engine does not exist yet; its validation rules and fixture requirements are in [CONSTRUCTION_MODEL.md](CONSTRUCTION_MODEL.md), and no physical validation has been done.

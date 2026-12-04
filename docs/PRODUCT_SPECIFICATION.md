@@ -2,7 +2,7 @@
 
 ## Scope
 
-KnotCanvas is a client-side web application for designing a rectangular grid of visible alpha-pattern colors. It runs in a browser, not as an implemented Windows installer or native desktop app. The repository has no desktop wrapper, Windows packaging, signing, installer, or update mechanism.
+KnotCanvas is an application for designing a rectangular grid of visible alpha-pattern colors. It runs in a browser and, wrapped with Tauri 2, as a Windows desktop application with an installer and a portable ZIP built by GitHub Actions ([Windows release](WINDOWS_RELEASE.md)). Builds are unsigned and there is no update mechanism. The desktop build has automated smoke tests; it has not been through the manual checklist on a real Windows PC.
 
 ## Implemented
 
@@ -11,7 +11,7 @@ KnotCanvas is a client-side web application for designing a rectangular grid of 
 - Brush connects sampled pointer positions with a line of painted cells, Fill replaces a four-connected region, and Pick selects a cell's color. Palette colors can be added, selected, renamed and edited; new colors use the first available short sequential `color-N` ID, avoiding existing IDs. There is no palette deletion control. Undo/redo is in-memory, with up to 50 prior snapshots normally retained for new edits.
 - Image import uses the browser's image decoder. Conversion creates an editable grid using dimensions, a 2–256 color maximum, median cut or k-means, and optional dithering. See [image conversion](IMAGE_CONVERSION.md).
 - Construction view shows alternating row directions and color runs. The UI shows base-string count and within-row color changes; the engine also computes counts per color. These are counts, not thread-length estimates or complete working-thread/physical instructions.
-- Save downloads version 1 JSON with a `.knotcanvas` extension; Open validates and loads it. Export offers SVG, CSV, canvas PNG and browser Print / PDF. Print uses browser printing, including a print-to-PDF destination if available, not a professional PDF generator.
+- Save writes version 1 JSON with a `.knotcanvas` extension, as a browser download or through the Windows save dialog on the desktop; Open validates and loads it. The desktop application always asks where to save. Export offers SVG, CSV, canvas PNG and browser Print / PDF. Print uses browser printing, including a print-to-PDF destination if available, not a professional PDF generator.
 - Keyboard shortcuts outside editable inputs: Ctrl/Cmd+S save, Ctrl/Cmd+O open, Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z redo, B brush, G fill, I pick, and +/− zoom.
 
 ## Persistence and limits
@@ -22,14 +22,22 @@ The editor accepts positive integer dimensions of up to **4,096 cells per axis**
 
 This is a compatibility limitation: an existing version-1 file can pass project validation but be rejected by the editor when either axis exceeds 4,096 cells. Recovery exceeding the editor's axis limit is treated as unreadable: its stored data is retained and automatic recovery writes remain blocked unless the user explicitly chooses **Replace unreadable recovery**. Future support for wider or taller patterns would need a tiled canvas and associated limit changes; it is not implemented.
 
-The editor serializes candidate pattern changes before applying them and rejects changes that fail project validation or serialization, reporting an error. This prevents edits that violate project serialization limits; it does not guarantee browser downloads or recovery storage will succeed. Validation and serialization run on the main thread for each change and can slow editing, especially for large patterns. Save reports caught errors in the status message; recovery also reports write failures. SVG/CSV use project validation but their button handlers do not catch export errors. Browser storage limits can also prevent recovery. PNG uses the rendered canvas instead. Large inputs can still be slow or exhaust browser memory.
+The editor serializes candidate pattern changes before applying them and rejects changes that fail project validation or serialization, reporting an error. This prevents edits that violate project serialization limits; it does not guarantee browser downloads or recovery storage will succeed. Validation and serialization run on the main thread for each change and can slow editing, especially for large patterns. Save and the SVG, CSV and PNG exports report caught errors in the status message; recovery also reports write failures. Browser storage limits can also prevent recovery. PNG uses the rendered canvas instead. Large inputs can still be slow or exhaust browser memory.
 
 PNG captures the current canvas, including grid lines when drawn; SVG is a cell-only vector grid, and CSV includes the spatial grid, palette and directional runs. The instruction print view contains row runs rather than a professionally paginated chart.
 
 ## Security and privacy
 
-Application code reads selected files and processes images, projects and recovery locally in the browser; no application server, account, telemetry or network upload is implemented. This is not a guarantee about the hosting environment, browser, extensions or the user's handling of downloaded files. Project input is schema- and size-validated; SVG text is escaped and CSV fields are quoted with formula-like values prefixed to reduce spreadsheet formula injection. Treat files from untrusted sources with care.
+Application code reads selected files and processes images, projects and recovery locally; no application server, account, telemetry or network upload is implemented. This is not a guarantee about the hosting environment, browser, extensions or the user's handling of downloaded files. Project input is schema- and size-validated; SVG text is escaped and CSV fields are quoted with formula-like values prefixed to reduce spreadsheet formula injection. Treat files from untrusted sources with care.
+
+## Desktop application
+
+- One window; starting KnotCanvas again focuses the running one.
+- Closing with unsaved changes asks for confirmation.
+- Installed: per-user installation, recovery in the user's local application data.
+- Portable: recovery and settings in `KnotCanvasData` beside the executable; refuses to start, with an explanation, when that folder is not writable or WebView2 is missing.
+- All UI text comes from a translation table. English is the only language.
 
 ## Not implemented / next steps
 
-There is no Windows packaging, native file integration, professional PDF layout, cloud sync, working-thread tracking, physical knot planning, or material-length calculation. Useful next steps include handling export errors consistently, exercising browser workflows in automated tests, and designing real thread-aware instructions before presenting them as fabrication guidance.
+There is no save-in-place or autosave to file, native recent-files list, file association, code signing, professional PDF layout, cloud sync, working-thread tracking, physical knot planning, or material-length calculation. The instructions view shows visible color runs and says so; it is not a knotting guide. The planned construction model is specified in draft in [CONSTRUCTION_MODEL.md](CONSTRUCTION_MODEL.md) and is not implemented. The order of further work is in [Plan.md](../Plan.md).
