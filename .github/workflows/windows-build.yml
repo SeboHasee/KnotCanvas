@@ -27,7 +27,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: cargo-cache
         with:
           path: |
             ~/.cargo/registry/index
@@ -85,6 +86,18 @@ jobs:
           Get-Content SHA256SUMS.txt
           Pop-Location
 
+      - name: Save Rust cache
+        if: always() && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin
+            src-tauri/target
+          key: windows-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:
@@ -98,3 +111,11 @@ jobs:
 
       - name: Smoke test (install, launch, portable, uninstall)
         run: ./scripts/smoke-test-windows.ps1 -Installer release/KnotCanvas-Setup-x64.exe -PortableZip release/KnotCanvas-Portable-x64.zip
+
+      - name: Upload smoke-test screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-diagnostics
+          path: smoke-diagnostics/
+          if-no-files-found: ignore
