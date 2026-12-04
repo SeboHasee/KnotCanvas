@@ -1,5 +1,16 @@
 # Windows release
 
+## Current status
+
+As of the first Windows CI run (4 December 2026):
+
+- **Passed on the Windows runner:** Rust format, lint and unit tests; installer and portable ZIP build; silent install; executable, uninstaller and Start menu shortcut present.
+- **Failed:** the WebDriver launch check. `msedgedriver` started the installed application but could not attach to its WebView2 (`DevToolsActivePort file doesn't exist`). The cause is not known. It may be the test harness, or the application may not be starting correctly on Windows.
+- **Not yet run on Windows:** the plain launch check, the screenshots and the portable-mode checks. They were added after that run, and the following run was waiting for workflow approval.
+- **Passed on Linux only:** the same WebDriver checks against a Linux build, in normal and portable mode.
+
+Until a Windows run is green, do not assume the application starts on Windows. The release workflow will not publish while the smoke test fails. When a run fails, the `smoke-diagnostics` artifact holds screenshots and process lists from the runner.
+
 ## What is built
 
 `.github/workflows/windows-build.yml` runs on a GitHub Windows runner and produces:

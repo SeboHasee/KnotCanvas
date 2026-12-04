@@ -48,7 +48,7 @@ What automation can and cannot do: a coding agent can write code, workflows and 
 | | Deliverable | Status |
 | --- | --- | --- |
 | M0 | Foundations: engineering track and construction specification | Engineering done. Specification drafted; fixtures open. |
-| M1 | Installable skeleton | Code and workflows written. Not confirmed on Windows until the workflow has run. |
+| M1 | Installable skeleton | Not complete. The Windows runner builds the installer and portable ZIP, and silent install works. The WebDriver launch check failed on its only Windows run, so it is unconfirmed that the app starts on Windows. See [Windows release](docs/WINDOWS_RELEASE.md#current-status). |
 | M2 | Data model v2 and native files | Not started |
 | M3 | Construction engine v1 | Not started. Blocked on M0 fixtures and M2. |
 | M4 | Editor | Not started |
