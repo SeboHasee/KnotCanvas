@@ -8,6 +8,7 @@ import { exportCsv, exportSvg, parseProject, serializeProject } from './engine/p
 
 const RECOVERY_KEY = 'knotcanvas-recovery-v1'
 const MAX_CELLS = 250_000
+const MAX_AXIS = 4096
 
 function download(name: string, data: BlobPart, type: string) {
   const url = URL.createObjectURL(new Blob([data], { type }))
@@ -21,7 +22,11 @@ function download(name: string, data: BlobPart, type: string) {
 function initialPattern(): { pattern: Pattern; recoveryBlocked: boolean } {
   try {
     const saved = localStorage.getItem(RECOVERY_KEY)
-    if (saved) return { pattern: parseProject(saved), recoveryBlocked: false }
+    if (saved) {
+      const pattern = parseProject(saved)
+      if (pattern.width > MAX_AXIS || pattern.height > MAX_AXIS) throw new Error('Recovery exceeds the canvas limit.')
+      return { pattern, recoveryBlocked: false }
+    }
   } catch {
     return { pattern: createPattern(24, 32), recoveryBlocked: true }
   }
@@ -55,8 +60,15 @@ function App() {
   const imageRef = useRef<HTMLInputElement>(null)
   const painting = useRef(false)
   const strokeStarted = useRef(false)
+  const lastCell = useRef<{ x: number; y: number } | null>(null)
 
   const update = useCallback((next: Pattern, history = true) => {
+    try {
+      serializeProject(next)
+    } catch (error) {
+      setMessage(`Change not applied: ${error instanceof Error ? error.message : 'Invalid project'}`)
+      return false
+    }
     if (history) {
       const current = patternRef.current
       setPast(previous => [...previous.slice(-49), current])
@@ -65,6 +77,7 @@ function App() {
     patternRef.current = next
     setPattern(next)
     setDirty(true)
+    return true
   }, [])
 
   const undo = useCallback(() => {
@@ -171,10 +184,13 @@ function App() {
   }, [redo, save, undo])
 
   function replace(next: Pattern) {
-    update(next)
-    setSelected(next.palette[0].id)
-    setWidth(next.width)
-    setHeight(next.height)
+    if (update(next)) {
+      setSelected(next.palette[0].id)
+      setWidth(next.width)
+      setHeight(next.height)
+      return true
+    }
+    return false
   }
 
   function confirmReplacement() {
@@ -182,8 +198,8 @@ function App() {
   }
 
   function createNew() {
-    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || width * height > MAX_CELLS) {
-      setMessage('Enter positive dimensions with at most 250,000 cells.')
+    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || width > MAX_AXIS || height > MAX_AXIS || width * height > MAX_CELLS) {
+      setMessage('Enter dimensions up to 4,096 per side and 250,000 cells total.')
       return
     }
     if (confirmReplacement()) replace(createPattern(width, height))
@@ -195,8 +211,9 @@ function App() {
     if (!file || !confirmReplacement()) return
     try {
       if (file.size > 24 * 1024 * 1024) throw new Error('Project file is too large to open safely.')
-      replace(parseProject(await file.text()))
-      setMessage('Project opened.')
+      const next = parseProject(await file.text())
+      if (next.width > MAX_AXIS || next.height > MAX_AXIS) throw new Error('Project exceeds the 4,096-cell per-side canvas limit.')
+      if (replace(next)) setMessage('Project opened.')
     } catch (error) {
       setMessage(`Could not open project: ${error instanceof Error ? error.message : 'Unknown error'}`)
     }
@@ -215,8 +232,8 @@ function App() {
 
   function convert() {
     if (!source) return
-    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || width * height > MAX_CELLS || !Number.isSafeInteger(colors) || colors < 2 || colors > 256) {
-      setMessage('Use positive dimensions up to 250,000 cells and 2–256 colors.')
+    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || width > MAX_AXIS || height > MAX_AXIS || width * height > MAX_CELLS || !Number.isSafeInteger(colors) || colors < 2 || colors > 256) {
+      setMessage('Use dimensions up to 4,096 per side and 250,000 cells total, and 2–256 colors.')
       return
     }
     if (!confirmReplacement()) return
@@ -230,8 +247,9 @@ function App() {
       const scale = Math.min(width / source.width, height / source.height)
       context.drawImage(source, (width - source.width * scale) / 2, (height - source.height * scale) / 2, source.width * scale, source.height * scale)
       const result = convertImage(context.getImageData(0, 0, width, height).data, width, height, { width, height, maxColors: colors, algorithm, dithering })
-      replace({ ...createPattern(width, height, sourceName.slice(0, 256) || 'Converted image'), ...result })
-      setMessage('Image converted. The result is editable in the grid.')
+      if (replace({ ...createPattern(width, height, sourceName.slice(0, 256) || 'Converted image'), ...result })) {
+        setMessage('Image converted. The result is editable in the grid.')
+      }
     } catch (error) {
       setMessage(`Conversion failed: ${error instanceof Error ? error.message : 'Unknown error'}`)
     }
@@ -241,15 +259,15 @@ function App() {
     const rect = event.currentTarget.getBoundingClientRect()
     const x = Math.floor((event.clientX - rect.left) / rect.width * patternRef.current.width)
     const y = Math.floor((event.clientY - rect.top) / rect.height * patternRef.current.height)
-    if (x < 0 || y < 0 || x >= patternRef.current.width || y >= patternRef.current.height) return
+    if (x < 0 || y < 0 || x >= patternRef.current.width || y >= patternRef.current.height) { lastCell.current = null; return }
     setCursor(`${x + 1}, ${y + 1}`)
     if (!painting.current) return
     const current = patternRef.current
     const index = y * current.width + x
     if (tool === 'eyedropper') { setSelected(current.cells[index]); painting.current = false; return }
-    if (current.cells[index] === selected) return
     const cells = current.cells.slice()
     if (tool === 'fill') {
+      if (cells[index] === selected) return
       const target = cells[index]
       const stack = [index]
       cells[index] = selected
@@ -261,15 +279,33 @@ function App() {
         for (const neighbor of neighbors) if (neighbor >= 0 && cells[neighbor] === target) { cells[neighbor] = selected; stack.push(neighbor) }
       }
       painting.current = false
-    } else cells[index] = selected
-    update({ ...current, cells }, !strokeStarted.current)
-    strokeStarted.current = true
+    } else {
+      const from = lastCell.current ?? { x, y }
+      let px = from.x
+      let py = from.y
+      const dx = Math.abs(x - px)
+      const dy = Math.abs(y - py)
+      const sx = px < x ? 1 : -1
+      const sy = py < y ? 1 : -1
+      let error = dx - dy
+      while (true) {
+        cells[py * current.width + px] = selected
+        if (px === x && py === y) break
+        const twice = 2 * error
+        if (twice > -dy) { error -= dy; px += sx }
+        if (twice < dx) { error += dx; py += sy }
+      }
+      lastCell.current = { x, y }
+    }
+    if (cells.some((color, i) => color !== current.cells[i]) && update({ ...current, cells }, !strokeStarted.current)) strokeStarted.current = true
   }
 
   function addColor() {
-    const id = globalThis.crypto.randomUUID()
-    update({ ...pattern, palette: [...pattern.palette, { id, name: `Color ${pattern.palette.length + 1}`, hex: '#865cf5' }] })
-    setSelected(id)
+    const ids = new Set(pattern.palette.map(color => color.id))
+    let number = 1
+    while (ids.has(`color-${number}`)) number++
+    const id = `color-${number}`
+    if (update({ ...pattern, palette: [...pattern.palette, { id, name: `Color ${pattern.palette.length + 1}`, hex: '#865cf5' }] })) setSelected(id)
   }
 
   const materials = calculateMaterials(pattern)
@@ -303,7 +339,7 @@ function App() {
         </div>
         <div className="canvas-area">
           <canvas ref={canvasRef} aria-label="Pattern canvas" style={{ width: `${pattern.width * 16 * zoom / 100}px`, height: `${pattern.height * 16 * zoom / 100}px` }}
-            onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); painting.current = true; strokeStarted.current = false; paint(event) }}
+            onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); painting.current = true; strokeStarted.current = false; lastCell.current = null; paint(event) }}
             onPointerMove={paint} onPointerUp={() => { painting.current = false }} onPointerCancel={() => { painting.current = false }} onPointerLeave={() => setCursor('')} />
         </div>
         <div className="status"><span>{pattern.width} × {pattern.height} knots</span><span>{materials.totalKnots.toLocaleString()} knots</span><span>{pattern.palette.length} colors</span><span>{cursor && `Column, row: ${cursor}`}</span><span className="status-message">{message}</span></div>

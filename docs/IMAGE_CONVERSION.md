@@ -4,7 +4,7 @@
 
 Choose a local image supported by the browser's decoder, set width, height, maximum colors (2–256), quantizer and dithering, then select **Convert to pattern** and confirm replacement. The image is decoded locally with an `Image` and drawn centered into a target-sized canvas, scaled to fit while preserving aspect ratio. Empty margins and transparent pixels become white when composited by the conversion engine. Browser canvas scaling occurs before the engine sees the pixels, so browser resampling can affect the result. The original image is not saved in the project.
 
-The output is an ordinary editable pattern with a generated palette. The UI accepts positive dimensions totaling at most 250,000 cells, matching the project persistence, SVG and CSV cell limit. Other project and browser storage limits still apply. Large images or target grids may be slow or exhaust memory.
+The output is an ordinary editable pattern with a generated palette. The UI accepts positive dimensions up to 4,096 cells per axis and 250,000 cells total; project persistence, SVG and CSV enforce the total-cell limit but not the UI's per-axis limit. The converted pattern is checked through project serialization before it is applied. Other project and browser storage limits still apply. Large images or target grids may be slow or exhaust memory.
 
 ## Engine pipeline
 
