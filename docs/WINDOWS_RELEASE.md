@@ -2,15 +2,16 @@
 
 ## Current status
 
-As of the [Windows CI run of 5 December 2026](https://github.com/SeboHasee/KnotCanvas/actions/runs/47462871894) (commit `35ac276`):
+As of the [Windows CI run of 5 December 2026](https://github.com/SeboHasee/KnotCanvas/actions/runs/47513269290) (commit `d632711`):
 
 - **Passed on the Windows runner:** Rust format, lint and unit tests; installer and portable ZIP build; silent install; executable, uninstaller and Start menu shortcut present; **the installed application starts**, shows a window titled "KnotCanvas", stays running and initialises WebView2 in the user profile.
-- **Passed in Windows UI Automation:** the installed editor rendered and the desktop platform layer was active.
-- **Failed:** the smoke-test script treated the entire list of UI labels as a single palette label and tried to convert the window title to a number. The parser now checks individual labels; this fix still needs a Windows run.
-- **Not yet confirmed on Windows:** editor interaction, the native save dialog, recovery after a restart, portable mode, and silent uninstall. The failing check stopped the run before those steps.
+- **Passed for the installed application:** editor rendering, desktop platform detection, palette editing, unsaved-change tracking, opening and cancelling the native save dialog, recovery after a restart, and silent uninstall.
+- **Passed for the portable application:** ZIP layout, launch, and WebView2 data-folder creation beside the executable.
+- **Failed:** the portable editor's UI Automation check timed out with no accessible descendants. The cause is not confirmed. The harness previously acquired its window provider once before the webview was ready; it now reacquires the current window/provider on each query and records window identity and exception details on failure. This change needs a Windows run.
+- **Not yet confirmed on Windows:** portable editor interaction, save-dialog handling, recovery after a restart, and the final check that portable mode writes nothing to the user profile.
 - **Passed on Linux:** the editor checks against a Linux build, in normal and portable mode.
 
-The [installer and portable ZIP artifact](https://github.com/SeboHasee/KnotCanvas/actions/runs/47462871894/artifacts/15929199076) is available for testing. It is not a smoke-tested release.
+The [installer and portable ZIP artifact](https://github.com/SeboHasee/KnotCanvas/actions/runs/47513269290/artifacts/15929792339) is available. The installer passed its automated smoke checks; the portable ZIP has not passed them all. This is not a published release.
 
 The release workflow will not publish while the smoke test fails. When a run fails, the `smoke-diagnostics` artifact holds screenshots and process lists from the runner.
 

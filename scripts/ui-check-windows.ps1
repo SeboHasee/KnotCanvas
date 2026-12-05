@@ -25,8 +25,21 @@ function Check($Condition, $Message) {
   Write-Host "ok - $Message"
 }
 
+# The native window and its accessibility provider can change during startup.
+function Update-Window {
+  $script:process.Refresh()
+  $handle = $script:process.MainWindowHandle
+  if ($handle -eq [IntPtr]::Zero) {
+    $script:window = $null
+    return $false
+  }
+  $script:window = $Automation::FromHandle($handle)
+  return $true
+}
+
 # Names of everything in the window: buttons, labels and text.
 function Get-Names {
+  if (-not (Update-Window)) { return }
   $names = New-Object System.Collections.Generic.List[string]
   foreach ($element in $script:window.FindAll($Descendants, $Everything)) {
     try { $name = $element.Current.Name } catch { continue }
@@ -37,6 +50,7 @@ function Get-Names {
 }
 
 function Find-Named($Name) {
+  if (-not (Update-Window)) { return $null }
   $condition = New-Object System.Windows.Automation.PropertyCondition($Automation::NameProperty, $Name)
   return $script:window.FindFirst($Descendants, $condition)
 }
@@ -61,10 +75,7 @@ function Start-Editor {
   $script:process = Start-Process $App -PassThru
   $script:window = $null
   Wait-For 'the application window' {
-    $script:process.Refresh()
-    if ($script:process.MainWindowHandle -eq [IntPtr]::Zero) { return $false }
-    $script:window = $Automation::FromHandle($script:process.MainWindowHandle)
-    return $true
+    Update-Window
   } | Out-Null
   Wait-For 'the pattern canvas' { Find-Named 'Pattern canvas' } | Out-Null
 }
@@ -91,6 +102,7 @@ function Get-ColorCount {
 
 # The native save dialog belongs to the application but is a window of its own.
 function Find-SaveDialog {
+  if (-not (Update-Window)) { return $null }
   $dialogClass = New-Object System.Windows.Automation.PropertyCondition($Automation::ClassNameProperty, '#32770')
   $owned = $script:window.FindFirst($Descendants, $dialogClass)
   if ($owned) { return $owned }
@@ -142,6 +154,15 @@ try {
   exit 0
 } catch {
   # The application is left running so the caller can take a screenshot of it.
-  Write-Host $_
+  Write-Host $_.Exception.ToString()
+  Write-Host $_.ScriptStackTrace
+  try {
+    $script:process.Refresh()
+    Write-Host "Application: $App; PID: $($script:process.Id); window handle: $($script:process.MainWindowHandle); title: $($script:process.MainWindowTitle)"
+    if (Update-Window) {
+      Write-Host "UI Automation root: $($script:window.Current.Name); class: $($script:window.Current.ClassName); process: $($script:window.Current.ProcessId)"
+      Write-Host "Accessible names: $((Get-Names | Select-Object -First 80) -join ' | ')"
+    }
+  } catch { Write-Host "Could not inspect the application window: $_" }
   exit 1
 }
