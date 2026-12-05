@@ -38,13 +38,16 @@ The mostly browser-independent TypeScript engine is split into:
 | Module | Responsibility |
 | --- | --- |
 | `src/engine/pattern.ts` | Pattern validation, row traversal, run generation, reconstruction and material counts. |
-| `src/engine/conversion.ts` | RGBA sampling, alpha compositing, quantization and dithering to palette IDs. |
+| `src/engine/conversion.ts` | RGBA sampling, alpha compositing, quantization and dithering to palette indexes or IDs. |
+| `src/engine/conversion.worker.ts` | Runs the conversion in a background worker for the live image preview. |
 | `src/engine/project.ts` | Project limit checks, version 1 JSON parsing/serialization (still used for recovery) and SVG/CSV export. |
 | `src/engine/projectFile.ts` | Project files: writes version 2, reads version 1 or 2 by content. See [PROJECT_FORMAT.md](PROJECT_FORMAT.md). |
 | `src/engine/zip.ts` | Dependency-free ZIP reader/writer with entry-count, size and path limits. |
 | `src/engine/construction.ts` | Construction settings and the mapping between knot positions and design cells. |
 
 `PatternCanvas` draws the grid onto a canvas and uses pointer coordinates to paint, flood-fill or sample cells. The brush rasterizes a line between sampled pointer cells; painting a continuous stroke normally creates one undo history entry. Edits are checked against the project limits before they are applied, and rejected if they break one. The check matches the edit: a whole-pattern replacement (new, open, convert) is validated completely, once; renaming and palette edits are validated without reading the cells; brush and fill edits need no check because they only rearrange palette IDs the pattern already uses. No edit serializes the project. Each paint sample still copies the cell array and compares it with the start of the stroke, and drawing runs on the main thread.
+
+While an image is loaded and its settings differ from the last conversion, the canvas, the status bar and PNG export see `editor.view`, the preview pattern, instead of the pattern; drawing, undo and redo are switched off until the preview is converted or the image is removed. `src/state/useImagePreview.ts` produces the preview and `src/state/previewConverter.ts` owns the worker, cancelling a conversion when a newer one is requested and falling back to the main thread if the worker fails. `src/editor/imageFit.ts` holds the sizing rules. See [IMAGE_CONVERSION.md](IMAGE_CONVERSION.md).
 
 Undo/redo stores changes, not copies. A brush stroke or fill stores the changed cell positions with their old and new colours; a rename, palette or construction edit stores the settings without cells; only a replaced pattern stores both documents. History keeps up to 200 steps within a budget of about 64 MiB and drops the oldest steps first. A step is applied only if the cells it expects are there; otherwise the history is cleared and the pattern is left alone. History is not saved in project files or recovery.
 

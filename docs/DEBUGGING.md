@@ -20,11 +20,12 @@ One line per event: UTC time, level (`INFO`, `WARN`, `ERROR`), source and messag
 ```
 2026-12-05T12:00:01.204Z INFO  native: KnotCanvas 0.1.0 started (installed, WebView2 131.0.2903.70, windows x86_64)
 2026-12-05T12:00:14.880Z INFO  image loaded {"width":120,"height":80,"pattern":{"width":24,"height":16}}
-2026-12-05T12:00:17.351Z INFO  image converted {"width":24,"height":16,"colors":4,"algorithm":"median-cut","dithering":"none","ms":9}
+2026-12-05T12:00:14.951Z INFO  image preview ready {"width":48,"height":32,"colors":8,"ms":16,"mode":"worker"}
+2026-12-05T12:00:17.351Z INFO  image converted {"width":48,"height":32,"colors":8,"algorithm":"median-cut","dithering":"none","fit":"stretch","ms":16,"mode":"worker"}
 ```
 
 - **Native side** (`src-tauri/src/log.rs`): start-up with version, installed or portable mode, WebView2 version and OS; Rust panics.
-- **Editor** (`src/logging/logger.ts`): start-up, every confirmation answer, new/open/convert/save/export outcomes and failures, image type, size and decoding problems, conversion timing, rejected edits, dropped undo history, recovery read/write problems, and any uncaught error or unhandled promise rejection.
+- **Editor** (`src/logging/logger.ts`): start-up, every confirmation answer, new/open/convert/save/export outcomes and failures, image type, size and decoding problems, the first preview of each image and every conversion with its settings, timing and whether it ran in the worker (`"mode":"worker"`) or on the main thread, a worker that could not be used, rejected edits, dropped undo history, recovery read/write problems, and any uncaught error or unhandled promise rejection.
 
 Not logged: pattern cells, colours, project or image contents, or file names and paths chosen in dialogs. Error messages are logged as the system reports them, so in rare cases one may mention a file name.
 
@@ -55,6 +56,16 @@ The browser build was unaffected, which is why everything worked in development 
 - `scripts/ui-check-windows.ps1` now presses *New blank pattern*, answers the native dialog with Cancel and then OK, chooses an image through the native Open dialog, converts it, and checks the log file. A missing permission now fails CI.
 
 **Lesson.** Anything the webview asks the native side to do must be listed in the capability file, and every awaited host call must have a visible failure path. Grep for `window.confirm`, `window.alert` and `window.prompt` before using them in desktop code; on Tauri they are asynchronous.
+
+## Findings: changing the knot resolution of an image took many steps (0.1.0, 5 December 2026)
+
+**Report.** Image import worked, but the user wanted to set the knot resolution with the image and see it change immediately.
+
+**What the debug log showed.** In 100 seconds the user converted the same image seven times, and each conversion needed a confirmation. To change the size they edited **Dimensions** and pressed **New blank pattern** three times, which is not needed for a conversion but was the only visible way to "apply" a size. After the width was changed from 32 to 77 the height stayed at 18, so a 2000 × 1125 image was converted at 77 × 18 with white margins; the height had to be corrected by hand to 44.
+
+**Causes.** The resolution lived in a different panel from the image; the height followed the image only at the moment it was loaded; the result could only be seen by converting; and every conversion asked before replacing the pattern, including one that replaced the previous conversion of the same image.
+
+**Changes.** Resolution controls beside the image with the proportions kept by default, a live preview on the canvas computed in a background worker, and a confirmation only when drawing would be lost. Details are in [IMAGE_CONVERSION.md](IMAGE_CONVERSION.md).
 
 ## Other debugging aids
 

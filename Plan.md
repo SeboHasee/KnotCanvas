@@ -48,7 +48,7 @@ What automation can and cannot do: a coding agent can write code, workflows and 
 | | Deliverable | Status |
 | --- | --- | --- |
 | M0 | Foundations: engineering track and construction specification | Engineering done. Specification drafted; fixtures open. |
-| M1 | Installable skeleton | Not complete. Installer and portable ZIP passed the automated Windows checks in CI run 47514723326. User testing then found that confirmations (New blank pattern, Convert, Open) did nothing on the desktop because of a missing dialog permission; this is fixed, the smoke test now covers it, and a log file was added for future debugging ([DEBUGGING.md](docs/DEBUGGING.md)). Both builds are downloadable from CI. No release is published. See [Windows release](docs/WINDOWS_RELEASE.md#current-status). |
+| M1 | Installable skeleton | Not complete. Installer and portable ZIP passed the automated Windows checks in CI run 47514723326. User testing then found that confirmations (New blank pattern, Convert, Open) did nothing on the desktop because of a missing dialog permission; this is fixed, the smoke test now covers it, and a log file was added for future debugging ([DEBUGGING.md](docs/DEBUGGING.md)). Both builds are downloadable from CI and passed the extended smoke test in run 47525113128. Image import then gained knot resolution controls and a live preview, not yet run on Windows. No release is published. See [Windows release](docs/WINDOWS_RELEASE.md#current-status). |
 | M2 | Data model v2 and native files | In progress. Done: ZIP project format with limits, construction settings per project, version 1 migration with a saved fixture, save and open in the editor. Also done: undo history stored as changes, and edits no longer serialize the project to be checked. Open: typed cell arrays in memory, save in place, autosave, recent files, recovery journal. The data model is not yet declared frozen. |
 | M3 | Construction engine v1 | Not started. Blocked on M0 fixtures and M2. |
 | M4 | Editor | Not started |
@@ -116,8 +116,8 @@ Exit: all golden fixtures pass; the simulator rejects each class of invalid sequ
 
 ### M5 — Conversion studio
 
-- Conversion in a worker with progress and cancel.
-- Crop and background controls with a live before/after view.
+- Conversion in a worker with cancel: done early, with a live preview and knot resolution controls beside the image ([image conversion](docs/IMAGE_CONVERSION.md)). Open: progress display, faster k-means at large sizes.
+- Crop and background controls with a before/after view.
 - Perceptual (OKLab) colour matching.
 - Knot aspect ratio applied so converted images are not stretched.
 - Knottability feedback: colour switches per row, longest carry, isolated single knots; despeckle, minimum run length and a colours-per-row limit.

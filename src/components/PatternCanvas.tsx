@@ -1,15 +1,20 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent, RefObject } from 'react'
 import { drawLine, floodFill } from '../editor/tools'
 import type { Point } from '../editor/tools'
 import { t } from '../i18n'
 import type { Editor } from '../state/useEditor'
 
+/** Both sides of the padding around the canvas, in CSS pixels. */
+const AREA_PADDING = 96
+
 type Props = { editor: Editor; canvasRef: RefObject<HTMLCanvasElement | null> }
 
 /** Draws the pattern and turns pointer input into brush, fill and pick edits. */
 export function PatternCanvas({ editor, canvasRef }: Props) {
-  const { pattern, patternRef, showGrid, zoom, tool, selected, applyCells, setSelected, setCursor } = editor
+  const { view: pattern, previewing, patternRef, showGrid, zoom, tool, selected, applyCells, setSelected, setCursor } = editor
+  const areaRef = useRef<HTMLDivElement>(null)
+  const [area, setArea] = useState({ width: 0, height: 0 })
   const painting = useRef(false)
   const strokeStarted = useRef(false)
   const lastCell = useRef<Point | null>(null)
@@ -38,7 +43,22 @@ export function PatternCanvas({ editor, canvasRef }: Props) {
     }
   }, [canvasRef, pattern, showGrid])
 
+  useEffect(() => {
+    const element = areaRef.current
+    if (!element || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => setArea({ width: element.clientWidth, height: element.clientHeight }))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  // A preview fills the available space, so changing the resolution changes the detail and not the size on screen.
+  const fitted = previewing && area.width > 0
+    ? Math.max(1, Math.min((area.width - AREA_PADDING) / pattern.width, (area.height - AREA_PADDING) / pattern.height))
+    : 16 * zoom / 100
+
   function paint(event: PointerEvent<HTMLCanvasElement>) {
+    // A preview is not the pattern yet, so it cannot be drawn on.
+    if (previewing) return
     const current = patternRef.current
     const rect = event.currentTarget.getBoundingClientRect()
     const x = Math.floor((event.clientX - rect.left) / rect.width * current.width)
@@ -59,9 +79,9 @@ export function PatternCanvas({ editor, canvasRef }: Props) {
     if (cells && applyCells(cells, !strokeStarted.current)) strokeStarted.current = true
   }
 
-  return <div className="canvas-area">
-    <canvas ref={canvasRef} aria-label={t('canvas.label')}
-      style={{ width: `${pattern.width * 16 * zoom / 100}px`, height: `${pattern.height * 16 * zoom / 100}px` }}
+  return <div className="canvas-area" ref={areaRef}>
+    <canvas ref={canvasRef} aria-label={t('canvas.label')} className={previewing ? 'previewing' : undefined}
+      style={{ width: `${pattern.width * fitted}px`, height: `${pattern.height * fitted}px` }}
       onPointerDown={event => {
         event.currentTarget.setPointerCapture(event.pointerId)
         painting.current = true

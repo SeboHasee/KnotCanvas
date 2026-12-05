@@ -9,16 +9,16 @@ const TOOLS: { tool: Tool; icon: string; label: MessageKey; title: MessageKey }[
 ]
 
 export function CanvasToolbar({ editor }: { editor: Editor }) {
-  const { tool, setTool, showGrid, setShowGrid, zoom, zoomBy } = editor
+  const { tool, setTool, showGrid, setShowGrid, zoom, zoomBy, previewing } = editor
   return <div className="canvas-toolbar">
     <div className="tool-group">
-      {TOOLS.map(item => <button key={item.tool} className={tool === item.tool ? 'active' : ''} onClick={() => setTool(item.tool)} title={t(item.title)}>{item.icon} <span>{t(item.label)}</span></button>)}
+      {TOOLS.map(item => <button key={item.tool} className={tool === item.tool ? 'active' : ''} onClick={() => setTool(item.tool)} title={t(item.title)} disabled={previewing}>{item.icon} <span>{t(item.label)}</span></button>)}
     </div>
     <div className="tool-group">
       <label><input type="checkbox" checked={showGrid} onChange={event => setShowGrid(event.target.checked)} /> {t('tool.grid')}</label>
-      <button onClick={() => zoomBy(-25)} aria-label={t('tool.zoomOut')}>−</button>
+      <button onClick={() => zoomBy(-25)} aria-label={t('tool.zoomOut')} disabled={previewing}>−</button>
       <span>{zoom}%</span>
-      <button onClick={() => zoomBy(25)} aria-label={t('tool.zoomIn')}>+</button>
+      <button onClick={() => zoomBy(25)} aria-label={t('tool.zoomIn')} disabled={previewing}>+</button>
     </div>
   </div>
 }

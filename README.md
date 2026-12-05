@@ -36,7 +36,7 @@ You do not need any of this to use KnotCanvas on Windows; download a build inste
 
 ## Current workflow
 
-1. Set width and height and choose **New blank pattern**, or choose an image and convert it with the dimensions, palette and dithering options.
+1. Set width and height and choose **New blank pattern**, or choose an image, set its knot resolution, colors and dithering while the canvas previews the result, and convert it.
 2. Select or add a palette color; use Brush, Fill or Pick on the canvas. Undo and redo are available during the session.
 3. Use **Save project** to write a `.knotcanvas` file: a download in the browser, a Windows save dialog in the desktop application. The file is a small ZIP archive ([format](docs/PROJECT_FORMAT.md)). Open it later using **Open project**; older JSON project files still open and are converted when you save.
 4. In **Construction**, choose whether the base strings run top-to-bottom or left-to-right of the design and which edge you start knotting from. A bracelet drawn 40 cells long and 9 cells high is then 9 base strings and 40 knot rows.

@@ -8,6 +8,7 @@ import { PatternCanvas } from './components/PatternCanvas'
 import { Sidebar } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
 import { TopBar } from './components/TopBar'
+import { t } from './i18n'
 import { platform } from './platform'
 import { useEditor } from './state/useEditor'
 
@@ -50,6 +51,7 @@ function App() {
       <Sidebar editor={editor} />
       <main className="center">
         <CanvasToolbar editor={editor} />
+        {editor.previewing && <p className="preview-banner">{t('preview.banner')}</p>}
         <PatternCanvas editor={editor} canvasRef={canvasRef} />
         <StatusBar editor={editor} materials={materials} />
       </main>

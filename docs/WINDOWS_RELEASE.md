@@ -10,11 +10,15 @@ The [next Windows run](https://github.com/SeboHasee/KnotCanvas/actions/runs/4751
 
 The [following run](https://github.com/SeboHasee/KnotCanvas/actions/runs/47519107082) found an element named Cancel, but it did not support the requested Invoke pattern. The managed UI Automation API has no legacy-accessibility pattern, so the smoke test now falls back to a Win32 button click and then the keyboard (Escape or Enter), and records candidate control details. The exact accessibility provider behavior and the remaining Windows checks still need verification.
 
-This is not a published release.
-
 The [next run](https://github.com/SeboHasee/KnotCanvas/actions/runs/47521572529) built both packages and passed the installed editor's recovery and New blank pattern Cancel/OK checks. It then failed in the smoke test's filename-field lookup, before choosing the test image: the lookup required automation ID `1148` and control type Edit on the same element. The test now also searches the edit inside that filename container and falls back to the named filename edit; the Open button has a name-based fallback too. Failures print native-dialog control IDs, types and supported patterns, and the temporary image is removed on both success and failure. Image conversion, log assertions and the extended portable check still await a passing Windows run.
 
 The [next run](https://github.com/SeboHasee/KnotCanvas/actions/runs/47522394638) still timed out on the filename field: the dialog exposed its native Edit and Open Button as panes without UI Automation patterns. The smoke test now falls back to their native window handles to set the filename and click Open. The remaining image conversion and portable checks still need verification on a Windows runner.
+
+[CI run 47525113128](https://github.com/SeboHasee/KnotCanvas/actions/runs/47525113128) (commit `cf837ea`) then passed the whole smoke test for the installer and the portable ZIP, and the user confirmed on Windows that image import works.
+
+Since then the image import gained knot resolution controls and a live preview computed in a background worker ([IMAGE_CONVERSION.md](IMAGE_CONVERSION.md)), and the smoke test was changed to match. That work was checked in Chromium under the application's content-security policy; it has not yet run in WebView2 on Windows. If the worker does not start there the application falls back to converting on the main thread, and the smoke test fails on purpose so that this is noticed.
+
+This is not a published release.
 
 The release workflow will not publish while the smoke test fails. When a run fails, the `smoke-diagnostics` artifact holds screenshots, process lists and the application log from the runner.
 
@@ -64,7 +68,7 @@ Two different keys exist and must not be confused:
 
 1. Silent install; the executable, uninstaller and Start menu shortcut exist.
 2. Plain launch: the process stays running and WebView2 data appears in the user profile.
-3. Editor check through Windows UI Automation (`scripts/ui-check-windows.ps1`), the interface screen readers use; the application is started normally and nothing is injected into it: the canvas is present, the desktop platform layer is active, pressing **+ Add** updates the status bar and marks the project unsaved, **Save project** opens a native Windows dialog and closing that dialog saves nothing, after the application is stopped and started again the added colour is still there, **New blank pattern** shows a native confirmation where Cancel keeps the pattern and OK replaces it, an image chosen through the native Open dialog loads and converts, and the log file contains the start-up and conversion entries.
+3. Editor check through Windows UI Automation (`scripts/ui-check-windows.ps1`), the interface screen readers use; the application is started normally and nothing is injected into it: the canvas is present, the desktop platform layer is active, pressing **+ Add** updates the status bar and marks the project unsaved, **Save project** opens a native Windows dialog and closing that dialog saves nothing, after the application is stopped and started again the added colour is still there, **New blank pattern** shows a native confirmation where Cancel keeps the pattern and OK replaces it, an image chosen through the native Open dialog loads and is previewed on the canvas with the knot resolution controls shown, **Convert to pattern** replaces the blank pattern without asking, and the log file contains the start-up and conversion entries and shows that the preview ran in the background worker.
 4. Silent uninstall; the executable is gone.
 5. Portable ZIP: the same launch and editor checks; data appears in `KnotCanvasData` and nothing appears in the user profile.
 
@@ -80,7 +84,7 @@ Run once per release candidate on a real Windows 11 PC, using the files from the
 4. **Save project** opens a Windows save dialog. Save to Documents. The status bar says the project was saved.
 5. Save again over the same file. Windows asks before replacing it.
 6. **Open project** opens a Windows dialog; open the saved file.
-7. **New blank pattern** asks first; Cancel keeps the pattern, OK replaces it. Import an image: a thumbnail appears and the height matches the image. Convert it; the status bar reports the number of colours. **Open log folder** opens a folder containing `knotcanvas.log`; **Save debug log** saves a text file.
+7. **New blank pattern** asks first; Cancel keeps the pattern, OK replaces it. Import an image: a thumbnail appears and the canvas shows a live preview. Drag **Knot resolution**: the preview follows and the height keeps the image's proportions. Convert it; the status bar reports the number of colours. Change a setting and convert again: it does not ask. Draw on the pattern, change a setting and convert: it asks first. **Open log folder** opens a folder containing `knotcanvas.log`; **Save debug log** saves a text file.
 8. Export SVG, CSV and PNG; open each file.
 9. **Print / PDF** opens a print dialog.
 10. Make an edit and close the window. KnotCanvas asks before closing. Cancel keeps it open.

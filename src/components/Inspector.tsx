@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { ConstructionSettings } from '../engine/construction'
-import type { ConversionOptions } from '../engine/conversion'
+import type { FitMode } from '../editor/imageFit'
 import type { Materials, Pattern } from '../engine/pattern'
 import { MAX_NAME_LENGTH, MAX_PALETTE, dimensionsAllowed } from '../editor/tools'
 import { t } from '../i18n'
@@ -57,9 +57,49 @@ function SourcePreview({ image, name }: { image: HTMLImageElement; name: string 
   return <canvas ref={ref} className="source-preview" role="img" aria-label={t('convert.preview', { name })} />
 }
 
+/** Slider range for knots across. The number fields accept anything up to the editor limits. */
+const SLIDER_MIN = 8
+const SLIDER_MAX = 200
+
+function ResolutionControls({ editor }: PanelProps) {
+  const { knots, knotsAllowed, setKnotWidth, setKnotHeight, lockAspect, setLockAspect, fit, setFit } = editor
+  return <>
+    <h4>{t('convert.resolution')}</h4>
+    <input type="range" className="resolution-slider" aria-label={t('convert.resolution')} min={SLIDER_MIN} max={SLIDER_MAX}
+      value={Math.min(SLIDER_MAX, Math.max(SLIDER_MIN, knots.width || SLIDER_MIN))} onChange={event => setKnotWidth(Number(event.target.value))} />
+    <div className="fields">
+      <label>{t('convert.knotsWide')} <input type="number" min="1" max="4096" value={knots.width || ''} aria-invalid={!knotsAllowed} onChange={event => setKnotWidth(Number(event.target.value))} /></label>
+      <label>{t('convert.knotsHigh')} <input type="number" min="1" max="4096" value={knots.height || ''} aria-invalid={!knotsAllowed} onChange={event => setKnotHeight(Number(event.target.value))} /></label>
+    </div>
+    <label className="check"><input type="checkbox" checked={lockAspect} onChange={event => setLockAspect(event.target.checked)} /> {t('convert.lock')}</label>
+    {!lockAspect && <label>{t('convert.fit')} <select value={fit} onChange={event => setFit(event.target.value as FitMode)}>
+      <option value="fill">{t('convert.fitFill')}</option>
+      <option value="fit">{t('convert.fitFit')}</option>
+      <option value="stretch">{t('convert.fitStretch')}</option>
+    </select></label>}
+    <p className={knotsAllowed ? 'hint' : 'hint warning'}>{knotsAllowed
+      ? t('convert.total', { width: knots.width, height: knots.height, count: (knots.width * knots.height).toLocaleString() })
+      : t('convert.invalidSize')}</p>
+  </>
+}
+
+function previewStatus(editor: Editor): { text: string; warning?: boolean } | null {
+  if (!editor.colorsAllowed) return { text: t('convert.invalidColors'), warning: true }
+  // An unusable resolution is already explained beside its fields.
+  if (!editor.knotsAllowed) return null
+  if (editor.previewError) return { text: t('convert.previewFailed', { reason: editor.previewError }), warning: true }
+  if (editor.previewPending) return { text: t('convert.updating') }
+  if (!editor.previewing) return { text: t('convert.applied') }
+  return { text: t('convert.updated', { ms: editor.previewMs ?? 0 }) }
+}
+
 function ConversionPanel({ editor }: PanelProps) {
   const { source, busy, colors, setColors, algorithm, setAlgorithm, dithering, setDithering, importImage, clearImage, convert } = editor
-  return <div className="panel">
+  const panel = useRef<HTMLDivElement>(null)
+  // The image can be chosen from the sidebar; bring its settings into view.
+  useEffect(() => { if (source) panel.current?.scrollIntoView({ block: 'nearest' }) }, [source])
+  const status = source && previewStatus(editor)
+  return <div className="panel" ref={panel}>
     <h3>{t('convert.title')}</h3>
     {source
       ? <>
@@ -71,18 +111,20 @@ function ConversionPanel({ editor }: PanelProps) {
       <button className="wide" onClick={importImage}>{t(source ? 'convert.chooseOther' : 'convert.choose')}</button>
       {source && <button onClick={clearImage}>{t('convert.clear')}</button>}
     </div>
+    {source && <ResolutionControls editor={editor} />}
     <div className="fields">
-      <label>{t('convert.colors')} <input type="number" min="2" max="256" value={colors} onChange={event => setColors(Number(event.target.value))} /></label>
-      <label>{t('convert.palette')} <select value={algorithm} onChange={event => setAlgorithm(event.target.value as ConversionOptions['algorithm'])}>
+      <label>{t('convert.colors')} <input type="number" min="2" max="256" value={colors || ''} aria-invalid={!editor.colorsAllowed} onChange={event => setColors(Number(event.target.value))} /></label>
+      <label>{t('convert.palette')} <select value={algorithm} onChange={event => setAlgorithm(event.target.value as typeof algorithm)}>
         <option value="median-cut">{t('convert.medianCut')}</option>
         <option value="kmeans">{t('convert.kmeans')}</option>
       </select></label>
     </div>
-    <label>{t('convert.dithering')} <select value={dithering} onChange={event => setDithering(event.target.value as ConversionOptions['dithering'])}>
+    <label>{t('convert.dithering')} <select value={dithering} onChange={event => setDithering(event.target.value as typeof dithering)}>
       <option value="none">{t('convert.ditherNone')}</option>
       <option value="floyd-steinberg">{t('convert.ditherFloyd')}</option>
       <option value="ordered">{t('convert.ditherOrdered')}</option>
     </select></label>
+    {status && <p className={status.warning ? 'hint warning' : 'hint'}>{status.text}</p>}
     <button className="wide primary" disabled={!source || busy} aria-busy={busy} onClick={convert}>{t(busy ? 'convert.busy' : 'convert.run')}</button>
     {!source && <p className="hint">{t('convert.needImage')}</p>}
   </div>
@@ -116,7 +158,7 @@ function ExportPanel({ editor, canvasRef }: PanelProps & { canvasRef: RefObject<
     <div className="export-buttons">
       <button onClick={editor.exportSvgFile}>{t('export.svg')}</button>
       <button onClick={editor.exportCsvFile}>{t('export.csv')}</button>
-      <button onClick={() => editor.exportPngFile(canvasRef.current)}>{t('export.png')}</button>
+      <button onClick={() => editor.exportPngFile(canvasRef.current)} disabled={editor.previewing} title={editor.previewing ? t('export.pngPreview') : undefined}>{t('export.png')}</button>
       <button onClick={editor.print}>{t('export.print')}</button>
     </div>
   </div>

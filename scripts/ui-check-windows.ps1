@@ -281,9 +281,14 @@ try {
   Choose-File $image
   Wait-For 'the image to load' { Find-NameLike '*loaded. Size set to*' } 20 | Out-Null
   Check $true 'an image was chosen in the native dialog and decoded'
+  # The canvas previews the conversion while the image's settings are adjusted.
+  Wait-For 'the live preview' { (Get-Names) -contains 'Image preview' } 30 | Out-Null
+  Check (-not ((Get-Names) -contains '1 colors')) 'the image is previewed on the canvas before it is converted'
+  Check ((Get-Names) -contains 'Knot resolution') 'the knot resolution can be set beside the image'
+  # The pattern is still blank, so converting replaces it without a confirmation.
   Invoke-Button 'Convert to pattern'
-  Answer-Confirmation 'OK'
   Wait-For 'the conversion' { Find-NameLike 'Image converted to*' } 60 | Out-Null
+  Check (-not ((Get-Names) -contains 'Image preview')) 'the canvas shows the converted pattern'
   Check (-not ((Get-Names) -contains '1 colors')) 'the image was converted into a multi-colour pattern'
   # Let the log batch reach the file before the process is stopped.
   Start-Sleep -Seconds 2
@@ -298,6 +303,7 @@ try {
     $logText = Get-Content $ExpectLogFile -Raw
     Check ($logText -match 'native: KnotCanvas .* started') 'the native side logged its start'
     Check ($logText -match 'image converted') 'the editor logged the conversion'
+    Check ($logText -match 'image preview ready .*"mode":"worker"') 'the preview was converted in the background worker'
   }
   Write-Host 'Editor check passed.'
   exit 0
