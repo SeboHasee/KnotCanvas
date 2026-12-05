@@ -167,8 +167,13 @@ export function drawRulers(context: CanvasRenderingContext2D, grid: ChartGrid, o
   context.fillStyle = theme.text
   context.textAlign = 'center'
   for (const number of columns) {
-    if (gutter.top) context.fillText(String(number), x + (number - .5) * cell, innerTop - 14)
-    if (gutter.bottom) context.fillText(String(number), x + (number - .5) * cell, innerBottom + 15)
+    // The first and the last number stay within the chart's width, so a knot narrower than its number does not push it out of the band.
+    const half = context.measureText(String(number)).width / 2
+    let centre = x + (number - .5) * cell
+    if (number === grid.columns) centre = Math.min(centre, x + grid.columns * cell - half)
+    if (number === 1) centre = Math.max(centre, x + half)
+    if (gutter.top) context.fillText(String(number), centre, innerTop - 14)
+    if (gutter.bottom) context.fillText(String(number), centre, innerBottom + 15)
   }
   context.restore()
 
@@ -188,7 +193,11 @@ export function drawRulers(context: CanvasRenderingContext2D, grid: ChartGrid, o
   context.stroke()
   context.fillStyle = theme.text
   for (const number of rows) {
-    const py = y + (number - .5) * cell + .5
+    // Likewise the first and the last row number stay within the chart's height.
+    const half = fontSize / 2 + 1
+    let py = y + (number - .5) * cell + .5
+    if (number === grid.rows) py = Math.min(py, y + grid.rows * cell - half)
+    if (number === 1) py = Math.max(py, y + half)
     if (gutter.left) { context.textAlign = 'right'; context.fillText(String(number), innerLeft - 12, py) }
     if (gutter.right) { context.textAlign = 'left'; context.fillText(String(number), innerRight + 12, py) }
   }

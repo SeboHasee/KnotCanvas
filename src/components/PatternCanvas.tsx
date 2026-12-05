@@ -6,6 +6,7 @@ import { t } from '../i18n'
 import type { Editor } from '../state/useEditor'
 import { MIN_CODE_CELL, RULER, drawOverlay } from './chartOverlay'
 import { drawPattern } from '../editor/patternBitmap'
+import { MIN_LINE_CELL } from '../engine/chartImage'
 
 /** Both sides of the padding around the canvas, in CSS pixels. */
 const AREA_PADDING = 96
@@ -52,8 +53,8 @@ export function PatternCanvas({ editor }: Props) {
   useEffect(() => { fitPercentRef.current = fitCell / 16 * 100 }, [fitCell, fitPercentRef])
 
   useEffect(() => {
-    if (canvasRef.current) drawPattern(canvasRef.current, pattern, showKnotLines)
-  }, [pattern, showKnotLines])
+    if (canvasRef.current) drawPattern(canvasRef.current, pattern)
+  }, [pattern])
 
   const redraw = useCallback(() => {
     const frame = frameRef.current
@@ -71,8 +72,9 @@ export function PatternCanvas({ editor }: Props) {
     const context = overlay.getContext('2d')
     if (!context) return
     context.setTransform(ratio, 0, 0, ratio, 0, 0)
-    const offsetX = showNumbers ? RULER.left : 0
-    const offsetY = showNumbers ? RULER.top : 0
+    // The bands for the numbers keep their place when the numbers are off, so switching them never moves a knot.
+    const offsetX = RULER.left
+    const offsetY = RULER.top
     drawOverlay(context, {
       width, height,
       viewport: { x: offsetX, y: offsetY, width: scroller.clientWidth, height: scroller.clientHeight },
@@ -105,7 +107,7 @@ export function PatternCanvas({ editor }: Props) {
   }, [activeRow, cell, chart, chartMode, cursor, pattern.height, pattern.width, showCountLines, showKnotLines, showNumbers])
 
   // Redrawn after the pattern itself, whenever anything it shows changes, and while panning.
-  useEffect(() => { redraw() }, [area, pattern, redraw, showKnotLines])
+  useEffect(() => { redraw() }, [area, pattern, redraw])
   useEffect(() => {
     const scroller = areaRef.current
     if (!scroller) return
@@ -153,7 +155,8 @@ export function PatternCanvas({ editor }: Props) {
   }
 
   const codesHidden = chartMode !== 'color' && cell < MIN_CODE_CELL
-  return <div className={showNumbers ? 'canvas-frame numbered' : 'canvas-frame'} ref={frameRef}>
+  const linesHidden = showKnotLines && cell < MIN_LINE_CELL
+  return <div className="canvas-frame" ref={frameRef}>
     <div className="canvas-area" ref={areaRef}>
       <canvas ref={canvasRef} aria-label={t('canvas.label')}
         style={{ width: `${pattern.width * cell}px`, height: `${pattern.height * cell}px` }}
@@ -171,7 +174,7 @@ export function PatternCanvas({ editor }: Props) {
     </div>
     <canvas ref={overlayRef} className="chart-overlay" aria-hidden="true" />
     {showNumbers && <span className="ruler-caption">{t('canvas.rulers')}</span>}
-    {codesHidden && <span className="canvas-note">{t('canvas.zoomForCodes')}</span>}
+    {(codesHidden || linesHidden) && <span className="canvas-note">{t(codesHidden ? 'canvas.zoomForCodes' : 'canvas.zoomForLines')}</span>}
     <canvas ref={mapRef} className="overview-map" hidden={!overflowing} role="img" aria-label={t('canvas.overview')} />
   </div>
 }

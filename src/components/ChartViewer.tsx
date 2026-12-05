@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, PointerEvent } from 'react'
 import type { ChartGrid, ChartMode } from '../engine/chart'
 import { SCREEN_RULERS, chartBitmap, codesShown, drawChartArea, drawRulers } from '../editor/chartCanvas'
+import type { ChartPlace as Place } from '../editor/viewPrefs'
 import { t } from '../i18n'
 
 const MAX_CELL = 64
@@ -9,7 +10,6 @@ const MAX_CELL = 64
 const READABLE_CELL = 20
 const GUTTER_TOP = 24
 
-type Place = { cell: number; x: number; y: number; fitted: boolean }
 // Where each chart was last looked at, so reopening it returns to the work and not to the overview.
 const places = new Map<string, Place>()
 
@@ -20,6 +20,9 @@ type Props = {
   countLines: boolean
   /** Identifies the chart whose place is remembered. */
   memoryKey: string
+  /** The place kept from an earlier run of the application, and where to keep the current one. */
+  savedPlace?: (key: string) => Place | null
+  onPlace?: (key: string, place: Place) => void
 }
 
 /**
@@ -27,13 +30,15 @@ type Props = {
  * shape down to a single knot and panned. The numbers stay at the edges while
  * the chart moves under them. Only the knots in view are drawn.
  */
-export function ChartViewer({ grid, mode, knotLines, countLines, memoryKey }: Props) {
+export function ChartViewer({ grid, mode, knotLines, countLines, memoryKey, savedPlace, onPlace }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const place = useRef<Place>(places.get(memoryKey) ?? { cell: 1, x: 0, y: 0, fitted: true })
+  const [first] = useState<Place>(() => places.get(memoryKey) ?? savedPlace?.(memoryKey) ?? { cell: 1, x: 0, y: 0, fitted: true })
+  const place = useRef<Place>(first)
+  const keep = useRef(0)
   const drag = useRef<{ x: number; y: number } | null>(null)
   const frame = useRef(0)
-  const [shown, setShown] = useState({ cell: place.current.cell, fitted: place.current.fitted })
+  const [shown, setShown] = useState({ cell: first.cell, fitted: first.fitted })
   const [hover, setHover] = useState<{ column: number; row: number } | null>(null)
   const [marked, setMarked] = useState<number | null>(null)
   const [rowText, setRowText] = useState('')
@@ -105,10 +110,15 @@ export function ChartViewer({ grid, mode, knotLines, countLines, memoryKey }: Pr
     target.y = clamp(target.y, grid.rows * target.cell, view.height)
     place.current = target
     places.set(memoryKey, target)
+    // Kept for the next run too, once the chart has stopped moving.
+    if (onPlace) {
+      clearTimeout(keep.current)
+      keep.current = window.setTimeout(() => onPlace(memoryKey, target), 400)
+    }
     setShown(current => current.cell === target.cell && current.fitted === target.fitted ? current : { cell: target.cell, fitted: target.fitted })
     cancelAnimationFrame(frame.current)
     frame.current = requestAnimationFrame(draw)
-  }, [draw, fitCell, grid.columns, grid.rows, memoryKey, viewport])
+  }, [draw, fitCell, grid.columns, grid.rows, memoryKey, onPlace, viewport])
 
   /** Zoom by `factor`, keeping the knot at (`px`, `py`) of the chart area where it is. */
   const zoomAt = useCallback((factor: number, px?: number, py?: number) => {
@@ -179,6 +189,12 @@ export function ChartViewer({ grid, mode, knotLines, countLines, memoryKey }: Pr
   }
 
   useEffect(() => { cancelAnimationFrame(frame.current); frame.current = requestAnimationFrame(draw) }, [draw])
+  // Closing the chart before the place was kept must not lose it.
+  useEffect(() => () => {
+    clearTimeout(keep.current)
+    const last = places.get(memoryKey)
+    if (last) onPlace?.(memoryKey, last)
+  }, [memoryKey, onPlace])
 
   const color = hover ? grid.colorAt(hover.column, hover.row) : null
   const codesHidden = mode !== 'color' && !codesShown(grid, mode, shown.cell)

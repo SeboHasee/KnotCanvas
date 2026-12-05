@@ -53,6 +53,7 @@ export const en = {
   'canvas.label': 'Pattern canvas',
   'canvas.rulers': 'Design column → · row ↓',
   'canvas.zoomForCodes': 'Zoom in to see the color codes.',
+  'canvas.zoomForLines': 'Zoom in to see the knot lines.',
   'canvas.overview': 'Overview of the whole pattern with the visible part outlined',
   'adjust.banner': 'Adjusting the image: the pattern follows the image settings. It is up to date.',
   'adjust.bannerUpdating': 'Adjusting the image: updating the pattern… The canvas shows the last complete result.',

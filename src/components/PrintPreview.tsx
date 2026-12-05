@@ -281,7 +281,7 @@ function ChartFields({ options, set, cell }: Pick<ModeProps, 'options' | 'set'> 
 
 /** The whole working chart as one connected drawing to zoom and pan, saved as a PDF of exactly one page. */
 function ConnectedPreview({ editor, options, set, head }: ModeProps) {
-  const { chart, pattern, closePrintPreview, exportChartPdf, exportChecklist } = editor
+  const { chart, pattern, closePrintPreview, exportChartPdf, exportChecklist, chartPlace, keepChartPlace } = editor
   const [saving, setSaving] = useState(false)
   const grid = useMemo(() => chartGrid(chart, 'maker'), [chart])
   const save = async () => {
@@ -306,7 +306,8 @@ function ConnectedPreview({ editor, options, set, head }: ModeProps) {
       <button className="wide" onClick={closePrintPreview}>{t('print.close')}</button>
       <p className="hint">{t('instructions.note')}</p>
     </aside>
-    <ChartViewer grid={grid} mode={options.style} knotLines={options.knotLines} countLines={options.countLines} memoryKey={`${pattern.id}|${chart.signature}`} />
+    <ChartViewer grid={grid} mode={options.style} knotLines={options.knotLines} countLines={options.countLines} memoryKey={`${pattern.id}|${chart.signature}`}
+      savedPlace={chartPlace} onPlace={keepChartPlace} />
   </section>
 }
 
@@ -529,7 +530,8 @@ const OUTPUTS: { output: Output; label: MessageKey; hint: MessageKey }[] = [
 export function PrintPreview({ editor }: { editor: Editor }) {
   const { closePrintPreview } = editor
   // The line choices start from the editor's view the first time; after that the preview keeps its own.
-  const [options, setOptions] = useState(() => remembered ?? { ...DEFAULTS, knotLines: editor.showKnotLines, countLines: editor.showCountLines })
+  // It always opens on the connected chart: the paper outputs are chosen each time, never fallen back into.
+  const [options, setOptions] = useState<Options>(() => remembered ? { ...remembered, output: 'page' } : { ...DEFAULTS, knotLines: editor.showKnotLines, countLines: editor.showCountLines })
   const set = (change: Partial<Options>) => setOptions(current => { remembered = { ...current, ...change }; return remembered })
 
   useEffect(() => {

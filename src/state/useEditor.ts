@@ -6,8 +6,8 @@ import type { ImageLayers } from '../engine/chartImage'
 import { chartPdf } from '../engine/chartPdf'
 import { renderChartImage } from '../editor/chartCanvas'
 import { drawPattern } from '../editor/patternBitmap'
-import { parseViewPrefs } from '../editor/viewPrefs'
-import type { ViewPrefs } from '../editor/viewPrefs'
+import { parseChartPlace, parseViewPrefs } from '../editor/viewPrefs'
+import type { ChartPlace, ViewPrefs } from '../editor/viewPrefs'
 import { createPattern } from '../engine/pattern'
 import type { Pattern } from '../engine/pattern'
 import type { ConversionOptions } from '../engine/conversion'
@@ -36,6 +36,8 @@ const PROGRESS_KEY = 'knotcanvas-progress-v1'
 export type Tool = 'pencil' | 'fill' | 'eyedropper'
 // How the editor shows the pattern. Kept apart from the project: changing it is not an edit.
 const VIEW_KEY = 'knotcanvas-view-v1'
+// Where the connected chart was last looked at, for one chart: the one being worked from.
+const CHART_PLACE_KEY = 'knotcanvas-chart-place-v1'
 export type { ChartMode }
 /** What a PNG shows: the plain design, or the numbered chart with the chosen layers at `cell` pixels per knot. */
 export type PngRequest = { kind: 'artwork' } | { kind: 'chart'; view: ChartView; layers: ImageLayers; cell: number }
@@ -460,7 +462,7 @@ export function useEditor(platform: Platform) {
     let canvas: HTMLCanvasElement
     if (request.kind === 'artwork') {
       canvas = document.createElement('canvas')
-      if (!drawPattern(canvas, patternRef.current, false)) throw new Error(t('msg.canvasUnavailable'))
+      if (!drawPattern(canvas, patternRef.current)) throw new Error(t('msg.canvasUnavailable'))
     } else {
       const grid = chartGrid(buildChart(patternRef.current, constructionRef.current), request.view)
       const plan = planChartImage(grid.columns, grid.rows, grid.codeLength, request.layers, request.cell)
@@ -519,6 +521,19 @@ export function useEditor(platform: Platform) {
   }, [ready])
 
   const closePrintPreview = useCallback(() => setPrintOpen(false), [])
+
+  /** The place in the connected chart kept from an earlier run, if it belongs to this chart. */
+  const chartPlace = useCallback((key: string) => {
+    try { return parseChartPlace(platform.storage.get(CHART_PLACE_KEY), key) } catch { return null }
+  }, [platform])
+  /** Keep the place in the connected chart. A viewing choice like the others: not part of the project and not an edit. */
+  const keepChartPlace = useCallback((key: string, place: ChartPlace) => {
+    try {
+      platform.storage.set(CHART_PLACE_KEY, JSON.stringify({ key, ...place }))
+    } catch (error) {
+      log.warn('chart place could not be stored', error)
+    }
+  }, [platform])
 
   /** Print the pages the preview shows. */
   const print = useCallback(() => {
@@ -828,7 +843,7 @@ export function useEditor(platform: Platform) {
     canUndo: history.past.length > 0, canRedo: history.future.length > 0,
     setSelected, setTool, setShowKnotLines, setShowCountLines, setShowNumbers, setChartMode, setCursor, setWidth, setHeight, setColors, setAlgorithm, setDithering,
     zoomBy, zoomFit, zoomActual, undo, redo, save, exportSvgFile, exportCsvFile, exportPng, openPngExport, closePngExport, exportChartPdf, exportChecklist,
-    openPrintPreview, closePrintPreview, print,
+    openPrintPreview, closePrintPreview, print, chartPlace, keepChartPlace,
     createNew, openProject, importImage, clearImage, finishAdjusting, cancelAdjusting, resumeAdjusting,
     saveDebugLog, openLogFolder, rename, addColor, editColor, setStartingDirection, setConstruction,
     applyCells, replaceRecovery,

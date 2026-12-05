@@ -1,6 +1,7 @@
 import type { Chart } from '../engine/chart'
 import { lineWeight, rulerLabels } from '../editor/rulers'
 import type { ChartMode } from '../engine/chart'
+import { MIN_LINE_CELL } from '../engine/chartImage'
 
 /** Width of the row-number band and height of the column-number band, in CSS pixels. */
 export const RULER = { left: 38, top: 22 } as const
@@ -25,7 +26,7 @@ export type OverlayView = {
 export type OverlayOptions = {
   chart: Chart
   mode: ChartMode
-  /** A fine line around every knot. The pattern bitmap draws it over colours; here it is drawn in the black-and-white view. */
+  /** A fine line around every knot. */
   showKnotLines: boolean
   /** A stronger line after every fifth knot and a heavier one after every tenth. */
   showCountLines: boolean
@@ -45,7 +46,7 @@ function rowBand(chart: Chart, row: number) {
 
 /**
  * Draw everything that lies over the pattern without being part of it: codes,
- * the lines after every fifth and tenth knot, the followed row and the numbered
+ * the line around each knot, the lines after every fifth and tenth knot, the followed row and the numbered
  * rulers. Only the visible knots are drawn, so the cost does not grow with the pattern.
  */
 export function drawOverlay(context: CanvasRenderingContext2D, view: OverlayView, options: OverlayOptions) {
@@ -74,15 +75,15 @@ export function drawOverlay(context: CanvasRenderingContext2D, view: OverlayView
       // Black-and-white chart: the colours are covered and only the codes identify the knots.
       context.fillStyle = '#ffffff'
       context.fillRect(left, top, right - left, bottom - top)
-      // The white covers the pattern's own knot lines, so they are drawn again, and only when they are switched on.
-      if (showKnotLines) {
-        context.strokeStyle = 'rgba(0,0,0,.28)'
-        context.lineWidth = 1
-        context.beginPath()
-        for (let x = x0; x <= x1 + 1; x++) { context.moveTo(Math.round(originX + x * cell) + .5, top); context.lineTo(Math.round(originX + x * cell) + .5, bottom) }
-        for (let y = y0; y <= y1 + 1; y++) { context.moveTo(left, Math.round(originY + y * cell) + .5); context.lineTo(right, Math.round(originY + y * cell) + .5) }
-        context.stroke()
-      }
+    }
+    // A fine line around every knot, drawn here at the size shown so it is as sharp on a large pattern as on a small one.
+    if (showKnotLines && cell >= MIN_LINE_CELL) {
+      context.strokeStyle = codes && mode === 'codes' ? 'rgba(0,0,0,.28)' : 'rgba(0,0,0,.2)'
+      context.lineWidth = 1
+      context.beginPath()
+      for (let x = x0; x <= x1 + 1; x++) { context.moveTo(Math.round(originX + x * cell) + .5, top); context.lineTo(Math.round(originX + x * cell) + .5, bottom) }
+      for (let y = y0; y <= y1 + 1; y++) { context.moveTo(left, Math.round(originY + y * cell) + .5); context.lineTo(right, Math.round(originY + y * cell) + .5) }
+      context.stroke()
     }
     if (codes) {
       context.textAlign = 'center'

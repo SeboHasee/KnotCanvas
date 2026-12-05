@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { chartGrid } from '../engine/chart'
 import type { ChartMode, ChartView } from '../engine/chart'
-import { DEFAULT_CHART_CELL, IMAGE_LIMITS, MAX_CHART_CELL, planChartImage } from '../engine/chartImage'
+import { DEFAULT_CHART_CELL, IMAGE_LIMITS, MAX_CHART_CELL, MIN_COUNT_CELL, MIN_LINE_CELL, minCodeCell, planChartImage } from '../engine/chartImage'
 import type { ImageLayers, ImageProblem } from '../engine/chartImage'
 import { renderChartImage } from '../editor/chartCanvas'
 import { drawPattern } from '../editor/patternBitmap'
@@ -54,7 +54,7 @@ export function PngExport({ editor }: { editor: Editor }) {
       let image: HTMLCanvasElement | null = null
       if (kind === 'artwork') {
         image = document.createElement('canvas')
-        if (!drawPattern(image, pattern, false)) image = null
+        if (!drawPattern(image, pattern)) image = null
       } else if (plan.problems.length === 0) {
         image = renderChartImage(grid, plan, layers, t(view === 'maker' ? 'png.captionMaker' : 'png.captionDesign'))
       }
@@ -122,7 +122,9 @@ export function PngExport({ editor }: { editor: Editor }) {
             onChange={event => setCell(Number(event.target.value))} /></label>
         </div>
         {plan.problems.map(problem => <p key={problem} className="hint warning" role="alert">{t(PROBLEMS[problem], {
-          cell: plan.cell, max: plan.maxCell, min: plan.minCell, side: IMAGE_LIMITS.side.toLocaleString(),
+          cell: plan.cell, max: plan.maxCell, side: IMAGE_LIMITS.side.toLocaleString(),
+          // Each message names what its own layer needs, not the largest need of all of them.
+          min: problem === 'codesTooSmall' ? minCodeCell(grid.codeLength) : layers.knotLines ? MIN_LINE_CELL : MIN_COUNT_CELL,
         })}</p>)}
         {blocked && <>
           {!impossible && <button className="wide" onClick={() => setCell(usable)}>{t('png.useCell', { cell: usable })}</button>}
