@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  # Branch work is checked through its pull request, so there is one run per commit to approve.
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Versions agree
+        run: |
+          package=$(node -p "require('./package.json').version")
+          crate=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -n 1)
+          echo "package.json $package, Cargo.toml $crate"
+          test "$package" = "$crate"
+      - run: npm test
+      - run: npm run lint
+      - run: npm run build
+
+  windows:
+    uses: ./.github/workflows/windows-build.yml

@@ -1,0 +1,26 @@
+2026-12-05T13:52:15.016Z INFO  KnotCanvas started {"version":"0.1.0","platform":"desktop","userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"}
+2026-12-05T13:52:23.098Z INFO  new pattern: replacement confirmed
+2026-12-05T13:52:23.099Z INFO  new pattern {"width":24,"height":32}
+2026-12-05T13:52:29.704Z INFO  new pattern: replacement confirmed
+2026-12-05T13:52:29.704Z INFO  new pattern {"width":32,"height":39}
+2026-12-05T13:52:37.386Z INFO  image chosen {"type":"image/png","bytes":1805279}
+2026-12-05T13:52:37.391Z INFO  image loaded {"width":2000,"height":1125,"pattern":{"width":32,"height":18}}
+2026-12-05T13:52:41.998Z INFO  convert image: replacement confirmed
+2026-12-05T13:52:42.047Z INFO  image converted {"width":32,"height":18,"colors":8,"algorithm":"median-cut","dithering":"none","ms":18}
+2026-12-05T13:53:00.311Z INFO  new pattern: replacement confirmed
+2026-12-05T13:53:00.311Z INFO  new pattern {"width":77,"height":18}
+2026-12-05T13:53:07.118Z INFO  convert image: replacement confirmed
+2026-12-05T13:53:07.151Z INFO  image converted {"width":77,"height":18,"colors":8,"algorithm":"median-cut","dithering":"none","ms":2}
+2026-12-05T13:53:22.011Z INFO  convert image: replacement confirmed
+2026-12-05T13:53:22.044Z INFO  image converted {"width":77,"height":18,"colors":8,"algorithm":"median-cut","dithering":"ordered","ms":2}
+2026-12-05T13:53:25.364Z INFO  convert image: replacement confirmed
+2026-12-05T13:53:25.397Z INFO  image converted {"width":77,"height":18,"colors":8,"algorithm":"median-cut","dithering":"floyd-steinberg","ms":2}
+2026-12-05T13:53:28.168Z INFO  convert image: replacement confirmed
+2026-12-05T13:53:28.200Z INFO  image converted {"width":77,"height":18,"colors":8,"algorithm":"median-cut","dithering":"none","ms":1}
+2026-12-05T13:53:43.813Z INFO  convert image: replacement confirmed
+2026-12-05T13:53:43.845Z INFO  image converted {"width":77,"height":18,"colors":8,"algorithm":"median-cut","dithering":"none","ms":1}
+2026-12-05T13:53:54.270Z INFO  new pattern: replacement confirmed
+2026-12-05T13:53:54.270Z INFO  new pattern {"width":77,"height":44}
+2026-12-05T13:53:57.399Z INFO  convert image: replacement confirmed
+2026-12-05T13:53:57.437Z INFO  image converted {"width":77,"height":44,"colors":8,"algorithm":"median-cut","dithering":"none","ms":6}
+2026-12-05T13:55:01.126Z INFO  debug log saved by the user {"platform":"desktop","version":"0.1.0","userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"}

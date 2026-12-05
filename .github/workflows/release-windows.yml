@@ -1,0 +1,80 @@
+name: Windows release
+
+# Publishes a GitHub pre-release with the installer, the portable ZIP and checksums.
+# Start it by pushing a tag such as v0.1.0, or run it manually (the tag is then
+# created from the version in package.json).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/windows-build.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag matches version
+        if: github.ref_type == 'tag'
+        run: |
+          if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $VERSION"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: KnotCanvas-${{ needs.build.outputs.version }}-windows-x64
+          path: release
+
+      - name: Verify checksums
+        working-directory: release
+        run: sha256sum --check SHA256SUMS.txt
+
+      - name: Write release notes
+        run: |
+          {
+            echo "KnotCanvas $VERSION for Windows (x64)."
+            echo
+            echo "- **KnotCanvas-Setup-x64.exe** — installer. Installs for the current user and adds the WebView2 runtime if it is missing."
+            echo "- **KnotCanvas-Portable-x64.zip** — no installation. Needs the WebView2 runtime already on the PC; keeps its data in \`KnotCanvasData\` beside the program."
+            echo
+            echo "These files are **not code-signed**. Windows SmartScreen may warn before running them; choose *More info → Run anyway* if you trust this download."
+            echo
+            echo "This build passed the automated install/launch/uninstall smoke test on a GitHub Windows runner. It has not necessarily been through the manual checklist in \`docs/WINDOWS_RELEASE.md\`."
+            echo
+            echo "SHA-256:"
+            echo '```'
+            cat release/SHA256SUMS.txt
+            echo '```'
+          } > notes.md
+
+      - name: Publish pre-release
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::Release $tag already exists. Bump the version before releasing again."
+            exit 1
+          fi
+          gh release create "$tag" release/* \
+            --target "$GITHUB_SHA" \
+            --title "KnotCanvas $VERSION" \
+            --notes-file notes.md \
+            --prerelease
