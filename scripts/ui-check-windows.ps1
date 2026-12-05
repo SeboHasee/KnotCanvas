@@ -32,7 +32,8 @@ function Get-Names {
     try { $name = $element.Current.Name } catch { continue }
     if ($name) { $names.Add($name.Trim()) }
   }
-  return ,$names
+  # Emit individual names so pipeline filters match one label at a time.
+  return $names
 }
 
 function Find-Named($Name) {
@@ -79,8 +80,12 @@ function Invoke-Button($Name) {
 }
 
 function Get-ColorCount {
-  $label = Get-Names | Where-Object { $_ -match '^\d+ colors$' } | Select-Object -First 1
-  if ($label) { return [int]($label -split ' ')[0] }
+  foreach ($name in Get-Names) {
+    if ($name -match '^([0-9]+) colors$') {
+      $count = 0
+      if ([int]::TryParse($Matches[1], [ref]$count) -and $count -ge 1) { return $count }
+    }
+  }
   return $null
 }
 
@@ -100,8 +105,8 @@ try {
   Check $true 'the editor rendered inside the application window'
   $names = Get-Names
   Check ($names -contains 'Recovery is stored locally on this PC.') 'the desktop platform layer is active'
-  $count = Get-ColorCount
-  Check ($null -ne $count -and $count -ge 1) "the status bar shows the palette ($count colors)"
+  $count = Wait-For 'a positive palette count in the status bar' { Get-ColorCount } 15
+  Check $true "the status bar shows the palette ($count colors)"
 
   Invoke-Button '+ Add'
   $expected = "$($count + 1) colors"

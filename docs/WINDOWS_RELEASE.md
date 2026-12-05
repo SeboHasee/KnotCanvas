@@ -2,14 +2,15 @@
 
 ## Current status
 
-As of the Windows CI run of 5 December 2026, 01:26 UTC (commit `9e539d3`):
+As of the [Windows CI run of 5 December 2026](https://github.com/SeboHasee/KnotCanvas/actions/runs/47462871894) (commit `35ac276`):
 
 - **Passed on the Windows runner:** Rust format, lint and unit tests; installer and portable ZIP build; silent install; executable, uninstaller and Start menu shortcut present; **the installed application starts**, shows a window titled "KnotCanvas", stays running and initialises WebView2 in the user profile.
-- **Failed:** the in-app editor check. Two harnesses that attach through WebView2's remote-debugging port have now failed on the runner: `tauri-driver` with `msedgedriver` (`DevToolsActivePort file doesn't exist`, two runs) and a direct DevTools-protocol connection (the port never opened, one run). In each case the application itself was running. The cause is not known. The check has been rewritten to use Windows UI Automation, which needs no debugging port and starts the application the way a user does.
-- **Not yet confirmed on Windows:** that the editor renders and responds inside the window, the native save dialog, recovery after a restart, portable mode, and silent uninstall. The UI Automation check has not yet run on Windows.
+- **Passed in Windows UI Automation:** the installed editor rendered and the desktop platform layer was active.
+- **Failed:** the smoke-test script treated the entire list of UI labels as a single palette label and tried to convert the window title to a number. The parser now checks individual labels; this fix still needs a Windows run.
+- **Not yet confirmed on Windows:** editor interaction, the native save dialog, recovery after a restart, portable mode, and silent uninstall. The failing check stopped the run before those steps.
 - **Passed on Linux:** the editor checks against a Linux build, in normal and portable mode.
 
-The installer and portable ZIP from that run can be downloaded (see [How to get a build](#how-to-get-a-build)). They are the files the checks above ran against, but nobody has yet seen the editor work inside them on Windows.
+The [installer and portable ZIP artifact](https://github.com/SeboHasee/KnotCanvas/actions/runs/47462871894/artifacts/15929199076) is available for testing. It is not a smoke-tested release.
 
 The release workflow will not publish while the smoke test fails. When a run fails, the `smoke-diagnostics` artifact holds screenshots and process lists from the runner.
 
