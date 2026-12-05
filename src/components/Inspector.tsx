@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react'
-import type { RefObject } from 'react'
 import type { ConstructionSettings } from '../engine/construction'
 import type { FitMode } from '../editor/imageFit'
 import type { Pattern } from '../engine/pattern'
@@ -165,8 +164,7 @@ function ConstructionPanel({ editor }: PanelProps) {
 function rowPlacement(editor: Editor, row: number): string {
   const { chart } = editor
   const first = chart.designCell(row, 0)
-  const last = chart.designCell(row, chart.baseStrings - 1)
-  return first.y === last.y
+  return chart.rowsAlongDesignRows
     ? t('guide.onDesignRow', { number: first.y + 1 })
     : t('guide.onDesignColumn', { number: first.x + 1 })
 }
@@ -235,7 +233,7 @@ function GuidePanel({ editor }: PanelProps) {
   </div>
 }
 
-function ExportPanel({ editor, canvasRef }: PanelProps & { canvasRef: RefObject<HTMLCanvasElement | null> }) {
+function ExportPanel({ editor }: PanelProps) {
   return <div className="panel">
     <h3>{t('export.title')}</h3>
     <button className="wide primary" onClick={editor.openPrintPreview}>{t('export.print')}</button>
@@ -243,15 +241,13 @@ function ExportPanel({ editor, canvasRef }: PanelProps & { canvasRef: RefObject<
     <div className="export-buttons">
       <button onClick={editor.exportSvgFile}>{t('export.svg')}</button>
       <button onClick={editor.exportCsvFile}>{t('export.csv')}</button>
-      <button onClick={() => editor.exportPngFile(canvasRef.current)}>{t('export.png')}</button>
+      <button onClick={editor.exportPngFile}>{t('export.png')}</button>
     </div>
     <p className="hint">{t('export.artHint')}</p>
   </div>
 }
 
-type Props = { editor: Editor; canvasRef: RefObject<HTMLCanvasElement | null> }
-
-export function Inspector({ editor, canvasRef }: Props) {
+export function Inspector({ editor }: PanelProps) {
   return <aside className="inspector">
     <div className="inspector-heading"><div><p className="section-label">{t('inspector.yourDesign')}</p><h2>{t('inspector.setup')}</h2></div><span className="badge">{t('inspector.badge')}</span></div>
     <DimensionsPanel editor={editor} />
@@ -259,6 +255,6 @@ export function Inspector({ editor, canvasRef }: Props) {
     <ConversionPanel editor={editor} />
     <ConstructionPanel editor={editor} />
     <GuidePanel editor={editor} />
-    <ExportPanel editor={editor} canvasRef={canvasRef} />
+    <ExportPanel editor={editor} />
   </aside>
 }

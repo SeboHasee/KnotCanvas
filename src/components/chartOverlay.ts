@@ -156,7 +156,7 @@ export function drawOverlay(context: CanvasRenderingContext2D, view: OverlayView
   context.rect(RULER.left, 0, view.width - RULER.left, RULER.top)
   context.clip()
   if (visible) {
-    if (band && band.x0 === band.x1) {
+    if (band && !chart.rowsAlongDesignRows) {
       context.fillStyle = 'rgba(255,209,102,.35)'
       context.fillRect(originX + band.x0 * cell, 0, cell, RULER.top)
     }
@@ -189,7 +189,7 @@ export function drawOverlay(context: CanvasRenderingContext2D, view: OverlayView
   context.rect(0, RULER.top, RULER.left, view.height - RULER.top)
   context.clip()
   if (visible) {
-    if (band && band.y0 === band.y1) {
+    if (band && chart.rowsAlongDesignRows) {
       context.fillStyle = 'rgba(255,209,102,.35)'
       context.fillRect(0, originY + band.y0 * cell, RULER.left, cell)
     }

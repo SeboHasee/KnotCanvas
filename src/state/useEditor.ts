@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { buildChart } from '../engine/chart'
+import { drawPattern } from '../editor/patternBitmap'
 import { createPattern } from '../engine/pattern'
 import type { Pattern } from '../engine/pattern'
 import type { ConversionOptions } from '../engine/conversion'
@@ -40,6 +41,8 @@ type Session = {
   baseDirty: boolean
   /** The undo step of this session so far. */
   entry: HistoryEntry | null
+  /** The undo and redo steps as they were when the session started, put back if it is cancelled. */
+  history: History
   /** True until the first conversion of a newly chosen image, which names the pattern after it. */
   fresh: boolean
 }
@@ -432,11 +435,15 @@ export function useEditor(platform: Platform) {
     filterName: t('file.csvFilter'), extensions: ['csv'],
   })), [exportFile])
 
-  const exportPngFile = useCallback((canvas: HTMLCanvasElement | null) => exportFile(async () => {
-    const blob = canvas && await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+  // Painted from the pattern itself, not copied from the screen, so it is right even before the editor has redrawn.
+  const exportPngFile = useCallback(() => exportFile(async () => {
+    const canvas = document.createElement('canvas')
+    const blob = drawPattern(canvas, patternRef.current, showGrid)
+      ? await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+      : null
     if (!blob) throw new Error(t('msg.canvasUnavailable'))
     return { suggestedName: 'pattern.png', data: blob, mimeType: 'image/png', filterName: t('file.pngFilter'), extensions: ['png'] }
-  }), [exportFile])
+  }), [exportFile, showGrid])
 
   /** Open the print preview, which lays out exactly what will be printed. */
   const openPrintPreview = useCallback(async () => {
@@ -520,7 +527,7 @@ export function useEditor(platform: Platform) {
         if (!sessionRef.current) {
           const before = snapshot()
           if (!isPristine(before) && !await confirmReplacement('import image')) { setMessage(t('msg.imageNotUsed')); return }
-          sessionRef.current = { base: before, baseDirty: dirtyRef.current, entry: null, fresh: true }
+          sessionRef.current = { base: before, baseDirty: dirtyRef.current, entry: null, history: historyRef.current, fresh: true }
         } else {
           sessionRef.current.fresh = true
         }
@@ -569,7 +576,8 @@ export function useEditor(platform: Platform) {
   const cancelAdjusting = useCallback(() => {
     const session = sessionRef.current
     if (!session) return
-    if (session.entry && historyRef.current.past.at(-1) === session.entry) setHistory(amend(historyRef.current, null))
+    // Nothing else can have changed the history while the adjustment lasted, so it is put back whole, redo steps included.
+    setHistory(session.history)
     sessionRef.current = null
     strokeRef.current = null
     setAdjusting(false)
@@ -586,7 +594,7 @@ export function useEditor(platform: Platform) {
   const resumeAdjusting = useCallback(async () => {
     if (!source || sessionRef.current) return
     if (patternRef.current !== convertedRef.current && !await confirmReplacement('adjust image')) return
-    sessionRef.current = { base: snapshot(), baseDirty: dirtyRef.current, entry: null, fresh: false }
+    sessionRef.current = { base: snapshot(), baseDirty: dirtyRef.current, entry: null, history: historyRef.current, fresh: false }
     adoptedRef.current = null
     setAdjusting(true)
     setMessage(t('msg.adjustResumed'))
@@ -693,14 +701,16 @@ export function useEditor(platform: Platform) {
   const zoomFit = useCallback(() => setZoomMode('fit'), [])
   const zoomActual = useCallback(() => { setZoom(100); setZoomMode('manual') }, [])
 
-  // Ticked rows belong to one pattern in one orientation. They are never carried onto different knots.
+  // Ticked rows belong to one pattern in one size and orientation, and are never shown on different knots.
+  // They are kept while the chart differs, so undoing the change brings them back; ticking a row on the new chart replaces them.
   const progressFits = progress !== null && progress.patternId === pattern.id && progress.signature === chart.signature
   const rowsDone = useMemo(() => new Set(progressFits ? progress.done : []), [progress, progressFits])
+  const progressFitted = useRef(progressFits)
   useEffect(() => {
-    if (progress && !progressFits && progress.done.length > 0 && progress.patternId === pattern.id) {
-      setProgress(null)
-      setMessage(t('msg.progressCleared'))
+    if (progressFitted.current && !progressFits && progress && progress.done.length > 0 && progress.patternId === pattern.id) {
+      setMessage(t('msg.progressSetAside'))
     }
+    progressFitted.current = progressFits
   }, [pattern.id, progress, progressFits])
   useEffect(() => {
     try {

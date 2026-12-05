@@ -48,6 +48,8 @@ export type Chart = {
   colors: ChartColor[];
   /** The colours that occur in the chart. */
   used: ChartColor[];
+  /** True when a knot row lies along a design row, false when it lies along a design column. */
+  rowsAlongDesignRows: boolean;
   /** Changes when the size or the orientation of the chart changes, so row progress cannot be carried onto different knots. */
   signature: string;
   /** Colour of the knot in `row` on `string`, both from zero as the maker sees the work. */
@@ -132,6 +134,7 @@ export function buildChart(pattern: Pattern, construction: ConstructionSettings)
     colorChanges,
     colors,
     used: colors.filter(color => color.count > 0),
+    rowsAlongDesignRows: alongRows,
     signature: [baseStrings, knotRows, construction.baseStringAxis, construction.buildFrom, pattern.startingDirection].join('|'),
     colorAt,
     colorAtDesign,

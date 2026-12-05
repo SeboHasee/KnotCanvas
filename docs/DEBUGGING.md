@@ -21,11 +21,12 @@ One line per event: UTC time, level (`INFO`, `WARN`, `ERROR`), source and messag
 2026-12-05T12:00:01.204Z INFO  native: KnotCanvas 0.1.0 started (installed, WebView2 131.0.2903.70, windows x86_64)
 2026-12-05T12:00:14.880Z INFO  image loaded {"width":120,"height":80,"pattern":{"width":24,"height":16}}
 2026-12-05T12:00:14.951Z INFO  image preview ready {"width":48,"height":32,"colors":8,"ms":16,"mode":"worker"}
-2026-12-05T12:00:17.351Z INFO  image converted {"width":48,"height":32,"colors":8,"algorithm":"median-cut","dithering":"none","fit":"stretch","ms":16,"mode":"worker"}
+2026-12-05T12:00:14.952Z INFO  image converted {"width":48,"height":32,"colors":8,"ms":16,"mode":"worker"}
+2026-12-05T12:00:21.007Z INFO  image adjustment ended {"why":"finished","width":77,"height":43,"colors":8}
 ```
 
 - **Native side** (`src-tauri/src/log.rs`): start-up with version, installed or portable mode, WebView2 version and OS; Rust panics.
-- **Editor** (`src/logging/logger.ts`): start-up, every confirmation answer, new/open/convert/save/export outcomes and failures, image type, size and decoding problems, the first preview of each image and every conversion with its settings, timing and whether it ran in the worker (`"mode":"worker"`) or on the main thread, a worker that could not be used, rejected edits, dropped undo history, recovery read/write problems, and any uncaught error or unhandled promise rejection.
+- **Editor** (`src/logging/logger.ts`): start-up, every confirmation answer, new/open/save/export/print outcomes, the start, end and cancellation of an image adjustment and failures, image type, size and decoding problems, the first conversion of each image with its size, timing and whether it ran in the worker (`"mode":"worker"`) or on the main thread, a worker that could not be used, rejected edits, dropped undo history, recovery read/write problems, and any uncaught error or unhandled promise rejection.
 
 Not logged: pattern cells, colours, project or image contents, or file names and paths chosen in dialogs. Error messages are logged as the system reports them, so in rare cases one may mention a file name.
 
@@ -66,6 +67,16 @@ The browser build was unaffected, which is why everything worked in development 
 **Causes.** The resolution lived in a different panel from the image; the height followed the image only at the moment it was loaded; the result could only be seen by converting; and every conversion asked before replacing the pattern, including one that replaced the previous conversion of the same image.
 
 **Changes.** Resolution controls beside the image with the proportions kept by default, a live preview on the canvas computed in a background worker, and a confirmation only when drawing would be lost. Details are in [IMAGE_CONVERSION.md](IMAGE_CONVERSION.md).
+
+## Findings: the pattern was wrong until Convert was pressed (5 December 2026)
+
+**Report.** After choosing an image and changing the resolution, "the pattern is wrong until I press the convert button".
+
+**Cause.** The canvas and the status bar showed a separate preview pattern, while the document (palette, counts, instructions, save, SVG, CSV, print) was still the previous pattern until **Convert to pattern** replaced it. Two parts of the application showed different answers at the same time. The preview was also fitted to the window while the converted pattern returned to the editing zoom, so the picture changed size at the moment of converting.
+
+**Change.** There is no separate preview any more. While an image is adjusted, each finished conversion becomes the pattern itself; see [IMAGE_CONVERSION.md](IMAGE_CONVERSION.md). The log line `image adjustment ended` records why an adjustment stopped (`finished`, `edited` or `history`), and `image adjustment cancelled` a cancellation.
+
+**How it was checked.** In Chromium: an image was chosen, a slow conversion was started and five quick resolution changes followed, then **Save project** was pressed at once, without finishing the adjustment. The saved file was decoded and compared with the pixels of the canvas: same size, same palette, and 0 of 4,466 knots different.
 
 ## Other debugging aids
 

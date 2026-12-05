@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { CanvasToolbar } from './components/CanvasToolbar'
 import { Inspector } from './components/Inspector'
 import { PatternCanvas } from './components/PatternCanvas'
@@ -12,7 +12,6 @@ import { useEditor } from './state/useEditor'
 
 function App() {
   const editor = useEditor(platform)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
   const { undo, redo, save, openProject, setTool, zoomBy, printOpen } = editor
 
   useEffect(() => {
@@ -52,10 +51,10 @@ function App() {
       <main className="center">
         <CanvasToolbar editor={editor} />
         {banner && <p className="preview-banner">{banner}</p>}
-        <PatternCanvas editor={editor} canvasRef={canvasRef} />
+        <PatternCanvas editor={editor} />
         <StatusBar editor={editor} />
       </main>
-      <Inspector editor={editor} canvasRef={canvasRef} />
+      <Inspector editor={editor} />
     </div>
     {printOpen && <PrintPreview editor={editor} />}
   </div>

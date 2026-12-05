@@ -8,7 +8,7 @@
 | --- | --- |
 | `src/App.tsx` | Composes the layout and owns keyboard shortcuts. |
 | `src/state/useEditor.ts` | The editor store: pattern, undo/redo, selection, tool, conversion options, messages, and every action the UI can perform. |
-| `src/components/` | `PatternCanvas` (drawing and pointer input) and the top bar, sidebar, toolbar, status bar, inspector panels and instructions view. Components hold no pattern state of their own. |
+| `src/components/` | `PatternCanvas` (drawing and pointer input) and the top bar, sidebar, toolbar, status bar, inspector panels and the print preview. `chartOverlay.ts` draws the numbers, codes and guide marks above the pattern. Components hold no pattern state of their own. |
 | `src/editor/tools.ts` | Pure helpers: flood fill, line drawing, limits, palette IDs, file-name cleaning. |
 | `src/editor/history.ts` | Undo history as changes: changed cells, changed settings, or a replaced document. |
 | `src/platform/` | The host interface. See below. |
@@ -39,7 +39,9 @@ The mostly browser-independent TypeScript engine is split into:
 | --- | --- |
 | `src/engine/pattern.ts` | Pattern validation, row traversal, run generation, reconstruction and material counts. |
 | `src/engine/conversion.ts` | RGBA sampling, alpha compositing, quantization and dithering to palette indexes or IDs. |
-| `src/engine/conversion.worker.ts` | Runs the conversion in a background worker for the live image preview. |
+| `src/engine/conversion.worker.ts` | Runs the conversion in a background worker while an image is adjusted. |
+| `src/engine/chart.ts` | The counted chart: colour, code and position of every knot in design and maker coordinates, runs per knot row, counts. |
+| `src/engine/printLayout.ts` | Paper sizes and the division of a chart over sheets. |
 | `src/engine/project.ts` | Project limit checks, version 1 JSON parsing/serialization (still used for recovery) and SVG/CSV export. |
 | `src/engine/projectFile.ts` | Project files: writes version 2, reads version 1 or 2 by content. See [PROJECT_FORMAT.md](PROJECT_FORMAT.md). |
 | `src/engine/zip.ts` | Dependency-free ZIP reader/writer with entry-count, size and path limits. |
@@ -47,7 +49,9 @@ The mostly browser-independent TypeScript engine is split into:
 
 `PatternCanvas` draws the grid onto a canvas and uses pointer coordinates to paint, flood-fill or sample cells. The brush rasterizes a line between sampled pointer cells; painting a continuous stroke normally creates one undo history entry. Edits are checked against the project limits before they are applied, and rejected if they break one. The check matches the edit: a whole-pattern replacement (new, open, convert) is validated completely, once; renaming and palette edits are validated without reading the cells; brush and fill edits need no check because they only rearrange palette IDs the pattern already uses. No edit serializes the project. Each paint sample still copies the cell array and compares it with the start of the stroke, and drawing runs on the main thread.
 
-While an image is loaded and its settings differ from the last conversion, the canvas, the status bar and PNG export see `editor.view`, the preview pattern, instead of the pattern; drawing, undo and redo are switched off until the preview is converted or the image is removed. `src/state/useImagePreview.ts` produces the preview and `src/state/previewConverter.ts` owns the worker, cancelling a conversion when a newer one is requested and falling back to the main thread if the worker fails. `src/editor/imageFit.ts` holds the sizing rules. See [IMAGE_CONVERSION.md](IMAGE_CONVERSION.md).
+**Image adjustment.** While an image is being adjusted (`editor.adjusting`), `useEditor` takes every finished conversion from `src/state/useImagePreview.ts` into the document, so the canvas, palette, counts, guide, saves and exports always see one pattern. The whole adjustment is one undo step: its history entry is recomputed against the document from before the image and replaces itself. Any other edit ends the adjustment before it is applied. Saving, exporting and printing first wait for the conversion in progress (`ready`). `src/state/previewConverter.ts` owns the worker, cancelling a conversion when a newer one is requested and falling back to the main thread if the worker fails. `src/editor/imageFit.ts` holds the sizing rules. See [IMAGE_CONVERSION.md](IMAGE_CONVERSION.md).
+
+**Chart.** `useEditor` builds one chart per pattern and construction settings (`buildChart`). `PatternCanvas` draws the pattern on one canvas and, through `chartOverlay.ts`, the rulers, codes, heavier lines and the followed row on a second, window-sized canvas above it; only visible knots are drawn there. `PrintPreview` lays the same chart out on paper-sized sheets with `printLayout.ts` and draws each sheet as an SVG in millimetres. Row progress lives beside the document, keyed by pattern and chart signature. See [CHART_AND_PRINT.md](CHART_AND_PRINT.md).
 
 Undo/redo stores changes, not copies. A brush stroke or fill stores the changed cell positions with their old and new colours; a rename, palette or construction edit stores the settings without cells; only a replaced pattern stores both documents. History keeps up to 200 steps within a budget of about 64 MiB and drops the oldest steps first. A step is applied only if the cells it expects are there; otherwise the history is cleared and the pattern is left alone. History is not saved in project files or recovery.
 

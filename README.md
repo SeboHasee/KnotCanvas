@@ -36,11 +36,11 @@ You do not need any of this to use KnotCanvas on Windows; download a build inste
 
 ## Current workflow
 
-1. Set width and height and choose **New blank pattern**, or choose an image, set its knot resolution, colors and dithering while the canvas previews the result, and convert it.
+1. Set width and height and choose **New blank pattern**, or choose an image: the pattern then follows the knot resolution, colors and dithering you set, as you change them. Press **Finish adjusting** when it looks right ([image conversion](docs/IMAGE_CONVERSION.md)).
 2. Select or add a palette color; use Brush, Fill or Pick on the canvas. Undo and redo are available during the session.
 3. Use **Save project** to write a `.knotcanvas` file: a download in the browser, a Windows save dialog in the desktop application. The file is a small ZIP archive ([format](docs/PROJECT_FORMAT.md)). Open it later using **Open project**; older JSON project files still open and are converted when you save.
 4. In **Construction**, choose whether the base strings run top-to-bottom or left-to-right of the design and which edge you start knotting from. A bracelet drawn 40 cells long and 9 cells high is then 9 base strings and 40 knot rows.
-5. Export SVG, CSV or PNG, or use **Print / PDF** for the browser's print dialog. PDF depends on the browser's print-to-PDF capability; it is not a professional PDF export.
+5. Use **Print preview** for a numbered working chart, color key, row checklist and masks on A4 or US Letter pages, printed or saved as PDF through the print dialog ([chart and print](docs/CHART_AND_PRINT.md)). SVG, CSV and PNG export the plain design. The chart shows visible colors in working order; it is not a verified knotting instruction.
 6. If something does not work, use **Save debug log** or **Open log folder** in the sidebar and attach the log to a bug report ([debugging](docs/DEBUGGING.md)).
 
 The app attempts local-storage recovery, but it depends on the browser profile (or, on the desktop, the application's webview data folder) and its storage policy; it is not a backup. Keep saved project files. Image and project processing occurs locally; there is no application backend or upload implementation in this repository. In a browser, browser behavior, extensions and hosting still affect privacy.
@@ -59,5 +59,6 @@ Existing project files can be valid project data yet be rejected by the editor i
 - [Construction model (draft specification)](docs/CONSTRUCTION_MODEL.md)
 - [Windows release](docs/WINDOWS_RELEASE.md)
 - [Image conversion](docs/IMAGE_CONVERSION.md)
+- [Numbered chart, working guide and print](docs/CHART_AND_PRINT.md)
 - [Test strategy](docs/TEST_STRATEGY.md)
 - [Debugging and logs](docs/DEBUGGING.md)

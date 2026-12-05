@@ -166,6 +166,9 @@ test('single-row and single-column charts', () => {
   assert.deepEqual(across.row(0).runs.map(run => [run.color.code, run.length, run.from, run.to]), [['B', 2, 3, 2], ['A', 1, 1, 1]])
   const along = buildChart(row, settings('rows', 'start'))
   assert.deepEqual([along.baseStrings, along.knotRows], [1, 3])
+  // One base string: the knot rows are still design columns, although each is a single cell.
+  assert.equal(along.rowsAlongDesignRows, false)
+  assert.equal(across.rowsAlongDesignRows, true)
   assert.deepEqual([0, 1, 2].map(index => along.row(index).runs[0].color.code), ['A', 'B', 'B'])
   assert.deepEqual([0, 1, 2].map(index => along.row(index).direction), ['backward', 'forward', 'backward'])
   assert.equal(along.colorChanges, 0)

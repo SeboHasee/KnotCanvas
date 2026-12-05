@@ -16,7 +16,9 @@ The [next run](https://github.com/SeboHasee/KnotCanvas/actions/runs/47522394638)
 
 [CI run 47525113128](https://github.com/SeboHasee/KnotCanvas/actions/runs/47525113128) (commit `cf837ea`) then passed the whole smoke test for the installer and the portable ZIP, and the user confirmed on Windows that image import works.
 
-Since then the image import gained knot resolution controls and a live preview computed in a background worker ([IMAGE_CONVERSION.md](IMAGE_CONVERSION.md)), and the smoke test was changed to match. That work was checked in Chromium under the application's content-security policy; it has not yet run in WebView2 on Windows. If the worker does not start there the application falls back to converting on the main thread, and the smoke test fails on purpose so that this is noticed.
+[CI run 47529784323](https://github.com/SeboHasee/KnotCanvas/actions/runs/47529784323) (commit `65f0deb`) then passed with the knot resolution controls and the background worker, which confirmed that the worker starts in WebView2.
+
+Since then the image conversion was changed so that the pattern follows the image settings without a Convert button ([IMAGE_CONVERSION.md](IMAGE_CONVERSION.md)), and the numbered chart, the working guide and the print preview were added ([CHART_AND_PRINT.md](CHART_AND_PRINT.md)). The smoke test was changed to match. That work was checked in Chromium, including printing the preview to PDF; it has not yet run in WebView2 on Windows, and nothing was printed on paper.
 
 This is not a published release.
 
@@ -68,11 +70,11 @@ Two different keys exist and must not be confused:
 
 1. Silent install; the executable, uninstaller and Start menu shortcut exist.
 2. Plain launch: the process stays running and WebView2 data appears in the user profile.
-3. Editor check through Windows UI Automation (`scripts/ui-check-windows.ps1`), the interface screen readers use; the application is started normally and nothing is injected into it: the canvas is present, the desktop platform layer is active, pressing **+ Add** updates the status bar and marks the project unsaved, **Save project** opens a native Windows dialog and closing that dialog saves nothing, after the application is stopped and started again the added colour is still there, **New blank pattern** shows a native confirmation where Cancel keeps the pattern and OK replaces it, an image chosen through the native Open dialog loads and is previewed on the canvas with the knot resolution controls shown, **Convert to pattern** replaces the blank pattern without asking, and the log file contains the start-up and conversion entries and shows that the preview ran in the background worker.
+3. Editor check through Windows UI Automation (`scripts/ui-check-windows.ps1`), the interface screen readers use; the application is started normally and nothing is injected into it: the canvas is present, the desktop platform layer is active, pressing **+ Add** updates the status bar and marks the project unsaved, **Save project** opens a native Windows dialog and closing that dialog saves nothing, after the application is stopped and started again the added colour is still there, **New blank pattern** shows a native confirmation where Cancel keeps the pattern and OK replaces it, an image chosen through the native Open dialog loads and becomes the pattern without anything else being pressed, the knot resolution controls and the colour key are shown, **Finish adjusting** keeps the pattern, **Print preview** shows the overview and the counted working chart and closes again, and the log file contains the start-up and conversion entries and shows that the conversion ran in the background worker.
 4. Silent uninstall; the executable is gone.
 5. Portable ZIP: the same launch and editor checks; data appears in `KnotCanvasData` and nothing appears in the user profile.
 
-What it does not cover: writing a file through the Save dialog, opening a project, drawing on the canvas, the unsaved-changes prompt on close, printing, the WebView2 bootstrapper (runners already have WebView2), Windows 10, SmartScreen, and the two start-up error messages.
+What it does not cover: writing a file through the Save dialog, opening a project, drawing on the canvas, the print dialog and anything on paper, the unsaved-changes prompt on close, printing, the WebView2 bootstrapper (runners already have WebView2), Windows 10, SmartScreen, and the two start-up error messages.
 
 ## Manual checklist
 
@@ -84,9 +86,9 @@ Run once per release candidate on a real Windows 11 PC, using the files from the
 4. **Save project** opens a Windows save dialog. Save to Documents. The status bar says the project was saved.
 5. Save again over the same file. Windows asks before replacing it.
 6. **Open project** opens a Windows dialog; open the saved file.
-7. **New blank pattern** asks first; Cancel keeps the pattern, OK replaces it. Import an image: a thumbnail appears and the canvas shows a live preview. Drag **Knot resolution**: the preview follows and the height keeps the image's proportions. Convert it; the status bar reports the number of colours. Change a setting and convert again: it does not ask. Draw on the pattern, change a setting and convert: it asks first. **Open log folder** opens a folder containing `knotcanvas.log`; **Save debug log** saves a text file.
+7. **New blank pattern** asks first; Cancel keeps the pattern, OK replaces it. Import an image: a thumbnail appears and the image becomes the pattern. Drag **Knot resolution**: the pattern, palette and counts follow, and the height keeps the image's proportions. Save without pressing anything else and reopen the file: it matches the canvas. **Finish adjusting** keeps the pattern at the same size on screen. Draw on it, press **Adjust image again**: it asks first. **Cancel adjustment** restores the earlier pattern. **Open log folder** opens a folder containing `knotcanvas.log`; **Save debug log** saves a text file.
 8. Export SVG, CSV and PNG; open each file.
-9. **Print / PDF** opens a print dialog.
+9. **Print preview** shows paper-sized pages. Switch between A4 and US Letter and the page types. **Print / Save as PDF** opens the print dialog with the same pages; save a PDF and print one working-chart sheet and one swatch-scaled template sheet at 100%: nothing is cut off and the bar on the template measures 100 mm.
 10. Make an edit and close the window. KnotCanvas asks before closing. Cancel keeps it open.
 11. Close and restart. The last pattern is recovered.
 12. Start KnotCanvas a second time while it is open. The existing window comes to the front.

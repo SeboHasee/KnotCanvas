@@ -255,7 +255,7 @@ export const en = {
   'msg.adjustResumed': 'The pattern follows the image settings again.',
   'msg.waitingForConversion': 'Waiting for the pattern to finish updating…',
   'msg.nothingWritten': 'Nothing was saved, exported or printed.',
-  'msg.progressCleared': 'The size or orientation of the chart changed, so the ticked knot rows were cleared.',
+  'msg.progressSetAside': 'The size or orientation of the chart changed, so the ticked knot rows no longer apply and are not shown. They return if you undo the change; ticking a row now starts a new list.',
   'msg.created': 'New blank pattern created ({width} × {height}).',
   'msg.confirmFailed': 'Could not show the confirmation dialog, so nothing was changed: {reason}',
   'msg.logFolderFailed': 'Could not open the log folder: {reason}',

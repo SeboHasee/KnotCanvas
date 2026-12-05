@@ -1,6 +1,6 @@
 # Construction model
 
-**Status: draft specification.** Only the [project settings](#project-settings) and [orientation mapping](#orientation-mapping) are implemented. No knots, threads, steps or simulator exist in code.
+**Status: draft specification.** Only the [project settings](#project-settings) and [orientation mapping](#orientation-mapping) are implemented, together with a counted colour chart built on them ([CHART_AND_PRINT.md](CHART_AND_PRINT.md)). No knots, threads, steps or simulator exist in code.
 
 This document defines how KnotCanvas will describe the physical construction of an alpha pattern. Per the [plan](../Plan.md), no construction-engine code is written until this specification is accepted and independent golden fixtures exist.
 

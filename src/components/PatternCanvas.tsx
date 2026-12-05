@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { PointerEvent, RefObject } from 'react'
+import type { PointerEvent } from 'react'
 import { drawLine, floodFill } from '../editor/tools'
 import type { Point } from '../editor/tools'
 import { t } from '../i18n'
 import type { Editor } from '../state/useEditor'
 import { MIN_CODE_CELL, RULER, drawOverlay } from './chartOverlay'
+import { drawPattern } from '../editor/patternBitmap'
 
 /** Both sides of the padding around the canvas, in CSS pixels. */
 const AREA_PADDING = 96
@@ -12,14 +13,14 @@ const AREA_PADDING = 96
 const MAX_FIT_CELL = 64
 const MAP_SIZE = 150
 
-type Props = { editor: Editor; canvasRef: RefObject<HTMLCanvasElement | null> }
+type Props = { editor: Editor }
 
 /**
  * Draws the pattern and turns pointer input into brush, fill and pick edits.
  * Numbers, codes and guide marks are drawn on a separate layer above the
  * pattern, so they never move a knot under the pointer or end up in an export.
  */
-export function PatternCanvas({ editor, canvasRef }: Props) {
+export function PatternCanvas({ editor }: Props) {
   const {
     pattern, patternRef, chart, showGrid, showNumbers, chartMode, zoom, zoomMode, fitPercentRef, tool, selected, activeRow, cursor,
     applyCells, setSelected, setCursor,
@@ -27,6 +28,7 @@ export function PatternCanvas({ editor, canvasRef }: Props) {
   const painting = useRef(false)
   const strokeStarted = useRef(false)
   const lastCell = useRef<Point | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   const areaRef = useRef<HTMLDivElement>(null)
   const overlayRef = useRef<HTMLCanvasElement>(null)
@@ -50,28 +52,8 @@ export function PatternCanvas({ editor, canvasRef }: Props) {
   useEffect(() => { fitPercentRef.current = fitCell / 16 * 100 }, [fitCell, fitPercentRef])
 
   useEffect(() => {
-    const canvas = canvasRef.current
-    const context = canvas?.getContext('2d')
-    if (!canvas || !context) return
-    const size = Math.max(1, Math.min(16, Math.floor(4096 / Math.max(pattern.width, pattern.height))))
-    canvas.width = pattern.width * size
-    canvas.height = pattern.height * size
-    const palette = new Map(pattern.palette.map(color => [color.id, color.hex]))
-    for (let y = 0; y < pattern.height; y++) {
-      for (let x = 0; x < pattern.width; x++) {
-        context.fillStyle = palette.get(pattern.cells[y * pattern.width + x]) ?? '#ffffff'
-        context.fillRect(x * size, y * size, size, size)
-      }
-    }
-    if (showGrid && size >= 4) {
-      context.strokeStyle = 'rgba(0,0,0,.2)'
-      context.lineWidth = 1
-      context.beginPath()
-      for (let x = 0; x <= pattern.width; x++) { context.moveTo(x * size + .5, 0); context.lineTo(x * size + .5, canvas.height) }
-      for (let y = 0; y <= pattern.height; y++) { context.moveTo(0, y * size + .5); context.lineTo(canvas.width, y * size + .5) }
-      context.stroke()
-    }
-  }, [canvasRef, pattern, showGrid])
+    if (canvasRef.current) drawPattern(canvasRef.current, pattern, showGrid)
+  }, [pattern, showGrid])
 
   const redraw = useCallback(() => {
     const frame = frameRef.current
@@ -120,7 +102,7 @@ export function PatternCanvas({ editor, canvasRef }: Props) {
     mapContext.lineWidth = 1
     mapContext.strokeStyle = '#16161d'
     mapContext.strokeRect(shownLeft * scale + 2.5, shownTop * scale + 2.5, Math.max(1, (shownRight - shownLeft) * scale - 5), Math.max(1, (shownBottom - shownTop) * scale - 5))
-  }, [activeRow, canvasRef, cell, chart, chartMode, cursor, pattern.height, pattern.width, showGrid, showNumbers])
+  }, [activeRow, cell, chart, chartMode, cursor, pattern.height, pattern.width, showGrid, showNumbers])
 
   // Redrawn after the pattern itself, whenever anything it shows changes, and while panning.
   useEffect(() => { redraw() }, [area, pattern, redraw])
@@ -139,9 +121,7 @@ export function PatternCanvas({ editor, canvasRef }: Props) {
     const canvas = canvasRef.current
     if (activeRow === null || !scroller || !canvas) return
     const { x, y } = chart.designCell(activeRow, 0)
-    const end = chart.designCell(activeRow, chart.baseStrings - 1)
-    const alongRows = y === end.y
-    if (alongRows) {
+    if (chart.rowsAlongDesignRows) {
       const top = canvas.offsetTop + y * cell
       if (top < scroller.scrollTop || top + cell > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = top - scroller.clientHeight / 2
     } else {
