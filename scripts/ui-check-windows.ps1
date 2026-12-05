@@ -19,6 +19,8 @@ using System;
 using System.Runtime.InteropServices;
 public static class KnotCanvasNative {
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+  [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)]
+  public static extern IntPtr SendMessageText(IntPtr window, uint message, IntPtr wParam, string lParam);
 }
 '@
 $Automation = [System.Windows.Automation.AutomationElement]
@@ -181,15 +183,34 @@ function Choose-File($Path) {
       $child = $container.FindFirst($Descendants, (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit)))
       if ($child) { return $child }
     }
-    Find-In $dialog @((Property $Automation::NameProperty 'File name:'), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit)))
+    $named = Find-In $dialog @((Property $Automation::NameProperty 'File name:'), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit)))
+    if ($named) { return $named }
+    Find-In $dialog @((Property $Automation::AutomationIdProperty '1148'), (Property $Automation::ClassNameProperty 'Edit'))
   } 15
-  $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
+  $valuePattern = $null
+  if ($edit.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$valuePattern)) {
+    $valuePattern.SetValue($Path)
+  } else {
+    $handle = $edit.Current.NativeWindowHandle
+    if ($handle -eq 0 -or [KnotCanvasNative]::SendMessageText([IntPtr]$handle, 0x000C, [IntPtr]::Zero, $Path) -eq [IntPtr]::Zero) {
+      throw 'FAILED: could not set the native file name box'
+    }
+  }
   $open = Wait-For 'the Open button' {
     $button = Find-In $dialog @((Property $Automation::AutomationIdProperty '1'), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button)))
     if ($button) { return $button }
-    Find-In $dialog @((Property $Automation::NameProperty 'Open'), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button)))
+    $named = Find-In $dialog @((Property $Automation::NameProperty 'Open'), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button)))
+    if ($named) { return $named }
+    Find-In $dialog @((Property $Automation::AutomationIdProperty '1'), (Property $Automation::ClassNameProperty 'Button'))
   } 15
-  $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  $invokePattern = $null
+  if ($open.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invokePattern)) {
+    $invokePattern.Invoke()
+  } else {
+    $handle = $open.Current.NativeWindowHandle
+    if ($handle -eq 0) { throw 'FAILED: the native Open button has no window handle' }
+    [KnotCanvasNative]::SendMessage([IntPtr]$handle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+  }
   Wait-For 'the open dialog to close' { -not (Find-Dialog) } 15 | Out-Null
 }
 
