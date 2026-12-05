@@ -34,8 +34,13 @@ export interface Platform {
   pickFile(accept: string): Promise<PickedFile | null>
   /** Save data to a user-chosen location. `cancelled` means nothing was written. */
   saveFile(request: SaveRequest): Promise<'saved' | 'cancelled'>
+  /** Ask an OK/Cancel question. Resolves true for OK; rejects when no dialog can be shown. */
   confirm(message: string): Promise<boolean>
   print(): void
   /** Warn before the window closes while `isDirty()` is true. Returns an unsubscribe function. */
   guardUnsavedChanges(isDirty: () => boolean, message: string): () => void
+  /** Append finished log lines to a persistent log file. Absent where there is none (browser). */
+  readonly appendLog?: (lines: string[]) => Promise<void>
+  /** Show the folder holding the log files. Absent where there is none (browser). */
+  readonly openLogFolder?: () => Promise<void>
 }

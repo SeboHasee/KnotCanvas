@@ -10,17 +10,18 @@
 - `engine/zip.test.ts`: round trips, determinism, interoperability with Python's `zipfile` in both directions, and rejection of path traversal, duplicates, encryption, unknown compression, oversize entries, decompression bombs, wrong sizes, bad checksums and truncation.
 - `engine/projectFile.test.ts`: version 2 layout and round trip, migration of a saved version 1 fixture without loss, detection by content, limits, newer-version and unknown-feature refusal, and twenty kinds of malformed file.
 - `engine/construction.test.ts`: all eight orientation combinations with hand-written expectations, that each is a rotation and not a mirror, and settings validation.
-- `editor/tools.test.ts`: dimension limits, flood fill, line drawing, palette IDs and file-name cleaning.
+- `editor/tools.test.ts`: dimension limits, flood fill, line drawing, palette IDs, file-name cleaning, aspect matching for imported images and extension removal.
+- `logging/logger.test.ts`: entry formatting and length cap, the ring buffer, sink batching and immediate error flush, tolerance of a failing sink, and capture of uncaught errors.
 - `editor/history.test.ts`: cell differences, choice of entry kind, undo and redo across cell, settings and document steps, one step per brush stroke, refusal to apply a step to the wrong pattern, and the step-count and memory bounds.
 - `i18n/i18n.test.ts`: lookup, placeholders, locale fallback and well-formed strings.
 
-`cargo test` in `src-tauri` covers the desktop shell: file-name and extension validation, atomic writes, and portable-mode folder resolution including the unwritable case.
+`cargo test` in `src-tauri` covers the desktop shell: file-name and extension validation, atomic writes, portable-mode folder resolution including the unwritable case, and the log file (UTC timestamps, line cleaning and limits, rotation).
 
-`scripts/smoke-test.mjs` starts a built desktop executable and checks that the editor renders, the desktop platform layer is active, an edit updates the UI, the native save command is reachable and rejects invalid input, and recovery is written. It drives the app through WebDriver (`tauri-driver`) on Linux. On Windows, `scripts/smoke-test-windows.ps1` does a silent install, a plain launch check, an editor check, uninstall and a portable-mode run; its editor check is `scripts/ui-check-windows.ps1`, which uses Windows UI Automation to press buttons and read the window, including opening and cancelling the native save dialog and restarting to see recovery. Whether it passes on the runner is recorded in [Windows release](WINDOWS_RELEASE.md#current-status).
+`scripts/smoke-test.mjs` starts a built desktop executable and checks that the editor renders, the desktop platform layer is active, an edit updates the UI, the native save command is reachable and rejects invalid input, and recovery is written. It drives the app through WebDriver (`tauri-driver`) on Linux. On Windows, `scripts/smoke-test-windows.ps1` does a silent install, a plain launch check, an editor check, uninstall and a portable-mode run; its editor check is `scripts/ui-check-windows.ps1`, which uses Windows UI Automation to press buttons and read the window, including opening and cancelling the native save dialog, restarting to see recovery, answering the native confirmation for *New blank pattern* with Cancel and OK, choosing an image through the native Open dialog and converting it, and checking the log file. Whether it passes on the runner is recorded in [Windows release](WINDOWS_RELEASE.md#current-status).
 
 CI (`.github/workflows/ci.yml`) runs the unit tests, lint and web build on Linux, and the Rust checks, Windows build and smoke test on a Windows runner, for every pull-request commit and every push to `main`.
 
-There are no React component tests. Native dialogs, the close prompt and printing are not automated. The presence of tests does not by itself establish that they pass in a particular environment.
+There are no React component tests. The close prompt, writing through the Save dialog, and printing are not automated. The presence of tests does not by itself establish that they pass in a particular environment.
 
 ## Commands
 

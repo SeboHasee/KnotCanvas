@@ -67,3 +67,25 @@ export function nextColorId(existing: Iterable<string>): string {
 export function safeFileName(name: string, fallback: string): string {
   return name.replace(/[\\/:*?"<>|]/g, '_') || fallback
 }
+
+/**
+ * Pattern dimensions with the image's proportions: keeps `width` when it can,
+ * otherwise shrinks both sides until they fit the editor's limits.
+ */
+export function matchAspect(imageWidth: number, imageHeight: number, width: number): { width: number; height: number } {
+  let w = Math.min(MAX_AXIS, Math.max(1, Math.round(Number.isFinite(width) ? width : 1)))
+  if (!(imageWidth > 0) || !(imageHeight > 0)) return { width: w, height: w }
+  let h = Math.max(1, Math.round(w * imageHeight / imageWidth))
+  if (!dimensionsAllowed(w, h)) {
+    const scale = Math.min(MAX_AXIS / h, MAX_AXIS / w, Math.sqrt(MAX_CELLS / (w * h)))
+    w = Math.max(1, Math.floor(w * scale))
+    h = Math.max(1, Math.floor(h * scale))
+  }
+  return { width: Math.min(w, MAX_AXIS), height: Math.min(h, MAX_AXIS) }
+}
+
+/** A file name without its last extension, for naming a converted pattern. */
+export function withoutExtension(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? name.slice(0, dot) : name
+}

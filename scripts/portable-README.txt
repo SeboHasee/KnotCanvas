@@ -16,6 +16,11 @@ Where your data goes
 
   Project files are saved wherever you choose in the Save dialog.
 
+  A log for troubleshooting is kept in KnotCanvasData\logs. It records what
+  the app did (for example "image converted") but not your patterns. Use
+  "Open log folder" in the app to find it and attach knotcanvas.log to a
+  bug report.
+
 Do not delete KnotCanvas.portable. That file is what switches portable mode on.
 
 This build is not code-signed, so Windows SmartScreen may show a warning the

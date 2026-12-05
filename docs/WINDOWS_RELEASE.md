@@ -2,18 +2,13 @@
 
 ## Current status
 
-As of the [Windows CI run of 5 December 2026](https://github.com/SeboHasee/KnotCanvas/actions/runs/47513269290) (commit `d632711`):
+The [Windows CI run of 5 December 2026](https://github.com/SeboHasee/KnotCanvas/actions/runs/47514723326) (commit `a6a3e3c`) passed every automated check for both the installer and the portable ZIP: build, install, launch, editor interaction, native save dialog, recovery after restart, uninstall, and portable mode writing nothing to the user profile.
 
-- **Passed on the Windows runner:** Rust format, lint and unit tests; installer and portable ZIP build; silent install; executable, uninstaller and Start menu shortcut present; **the installed application starts**, shows a window titled "KnotCanvas", stays running and initialises WebView2 in the user profile.
-- **Passed for the installed application:** editor rendering, desktop platform detection, palette editing, unsaved-change tracking, opening and cancelling the native save dialog, recovery after a restart, and silent uninstall.
-- **Passed for the portable application:** ZIP layout, launch, and WebView2 data-folder creation beside the executable.
-- **Failed:** the portable editor's UI Automation check timed out with no accessible descendants. The cause is not confirmed. The harness previously acquired its window provider once before the webview was ready; it now reacquires the current window/provider on each query and records window identity and exception details on failure. This change needs a Windows run.
-- **Not yet confirmed on Windows:** portable editor interaction, save-dialog handling, recovery after a restart, and the final check that portable mode writes nothing to the user profile.
-- **Passed on Linux:** the editor checks against a Linux build, in normal and portable mode.
+A user then found on Windows that **New blank pattern**, **Convert to pattern** and **Open project** did nothing, and that the close prompt did not stop the window closing. The smoke test had not pressed any of them. The cause was a missing dialog permission; it is described in [DEBUGGING.md](DEBUGGING.md#findings-image-import-and-new-blank-pattern-did-nothing-on-windows-010-ci-builds). The fix also extends the smoke test to answer the native confirmation, choose and convert an image, and check the log file. Its result on the Windows runner is shown by the CI run of the fixing commit; the close prompt is still checked manually only.
 
-The [installer and portable ZIP artifact](https://github.com/SeboHasee/KnotCanvas/actions/runs/47513269290/artifacts/15929792339) is available. The installer passed its automated smoke checks; the portable ZIP has not passed them all. This is not a published release.
+This is not a published release.
 
-The release workflow will not publish while the smoke test fails. When a run fails, the `smoke-diagnostics` artifact holds screenshots and process lists from the runner.
+The release workflow will not publish while the smoke test fails. When a run fails, the `smoke-diagnostics` artifact holds screenshots, process lists and the application log from the runner.
 
 ## What is built
 
@@ -61,11 +56,11 @@ Two different keys exist and must not be confused:
 
 1. Silent install; the executable, uninstaller and Start menu shortcut exist.
 2. Plain launch: the process stays running and WebView2 data appears in the user profile.
-3. Editor check through Windows UI Automation (`scripts/ui-check-windows.ps1`), the interface screen readers use; the application is started normally and nothing is injected into it: the canvas is present, the desktop platform layer is active, pressing **+ Add** updates the status bar and marks the project unsaved, **Save project** opens a native Windows dialog and closing that dialog saves nothing, and after the application is stopped and started again the added colour is still there.
+3. Editor check through Windows UI Automation (`scripts/ui-check-windows.ps1`), the interface screen readers use; the application is started normally and nothing is injected into it: the canvas is present, the desktop platform layer is active, pressing **+ Add** updates the status bar and marks the project unsaved, **Save project** opens a native Windows dialog and closing that dialog saves nothing, after the application is stopped and started again the added colour is still there, **New blank pattern** shows a native confirmation where Cancel keeps the pattern and OK replaces it, an image chosen through the native Open dialog loads and converts, and the log file contains the start-up and conversion entries.
 4. Silent uninstall; the executable is gone.
 5. Portable ZIP: the same launch and editor checks; data appears in `KnotCanvasData` and nothing appears in the user profile.
 
-What it does not cover: writing a file through the Save dialog, the Open dialog, drawing on the canvas, the unsaved-changes prompt on close, printing, the WebView2 bootstrapper (runners already have WebView2), Windows 10, SmartScreen, and the two start-up error messages.
+What it does not cover: writing a file through the Save dialog, opening a project, drawing on the canvas, the unsaved-changes prompt on close, printing, the WebView2 bootstrapper (runners already have WebView2), Windows 10, SmartScreen, and the two start-up error messages.
 
 ## Manual checklist
 
@@ -77,7 +72,7 @@ Run once per release candidate on a real Windows 11 PC, using the files from the
 4. **Save project** opens a Windows save dialog. Save to Documents. The status bar says the project was saved.
 5. Save again over the same file. Windows asks before replacing it.
 6. **Open project** opens a Windows dialog; open the saved file.
-7. Import an image and convert it.
+7. **New blank pattern** asks first; Cancel keeps the pattern, OK replaces it. Import an image: a thumbnail appears and the height matches the image. Convert it; the status bar reports the number of colours. **Open log folder** opens a folder containing `knotcanvas.log`; **Save debug log** saves a text file.
 8. Export SVG, CSV and PNG; open each file.
 9. **Print / PDF** opens a print dialog.
 10. Make an edit and close the window. KnotCanvas asks before closing. Cancel keeps it open.
@@ -98,5 +93,5 @@ Separately, in a clean Windows VM **without** WebView2:
 - Unsigned.
 - Save always asks for a location; there is no save-in-place, autosave to file, or recent-files list yet (M2).
 - Recovery is the webview's local storage, not a crash-safe journal.
-- Confirmation prompts use the webview's built-in dialogs.
+- Confirmation prompts use the native OK/Cancel message box; the buttons are not labelled with the action.
 - No file association for `.knotcanvas`.

@@ -1,8 +1,11 @@
 // Hide the console window in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod log;
 mod save;
 mod startup;
+
+use std::sync::Arc;
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -25,8 +28,41 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![save::save_file])
+        .invoke_handler(tauri::generate_handler![
+            save::save_file,
+            log::append_log,
+            log::open_log_folder
+        ])
         .setup(move |app| {
+            // Portable logs stay beside the portable data; installed logs go to the per-user log folder.
+            let log_directory = match &data_directory {
+                Some(directory) => directory.join("logs"),
+                None => app.path().app_log_dir()?,
+            };
+            let log_file = Arc::new(log::LogFile::new(log_directory));
+            let mode = if data_directory.is_some() {
+                "portable"
+            } else {
+                "installed"
+            };
+            let webview = tauri::webview_version().unwrap_or_else(|_| "unknown".into());
+            log_file.native(
+                "INFO",
+                &format!(
+                    "KnotCanvas {} started ({mode}, WebView2 {webview}, {} {})",
+                    app.package_info().version,
+                    std::env::consts::OS,
+                    std::env::consts::ARCH
+                ),
+            );
+            let panic_log = Arc::clone(&log_file);
+            let default_hook = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                panic_log.native("ERROR", &format!("panic: {info}"));
+                default_hook(info);
+            }));
+            app.manage(log_file);
+
             let mut window =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .title("KnotCanvas")

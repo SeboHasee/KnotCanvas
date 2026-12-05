@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dimensionsAllowed, drawLine, floodFill, nextColorId, safeFileName } from './tools.ts'
+import { dimensionsAllowed, drawLine, floodFill, matchAspect, nextColorId, safeFileName, withoutExtension } from './tools.ts'
 
 const grid = (rows: string[]) => rows.join('').split('')
 const show = (cells: string[], width: number) =>
@@ -43,4 +43,26 @@ test('nextColorId picks the first unused sequential ID', () => {
 test('safeFileName strips characters Windows rejects', () => {
   assert.equal(safeFileName('a/b:c*?"<>|\\d', 'pattern'), 'a_b_c_______d')
   assert.equal(safeFileName('', 'pattern'), 'pattern')
+})
+
+test('matchAspect keeps the width and the image proportions', () => {
+  assert.deepEqual(matchAspect(800, 600, 40), { width: 40, height: 30 })
+  assert.deepEqual(matchAspect(600, 800, 30), { width: 30, height: 40 })
+  assert.deepEqual(matchAspect(1, 1, 0), { width: 1, height: 1 })
+  assert.deepEqual(matchAspect(0, 100, 24), { width: 24, height: 24 })
+})
+
+test('matchAspect shrinks results that break a limit', () => {
+  for (const [imageWidth, imageHeight, width] of [[100, 100, 4096], [1, 10_000, 48], [10_000, 1, 4096], [3000, 2000, 1000]]) {
+    const result = matchAspect(imageWidth, imageHeight, width)
+    assert.ok(dimensionsAllowed(result.width, result.height), `${imageWidth}×${imageHeight} at ${width}: ${JSON.stringify(result)}`)
+  }
+  const square = matchAspect(100, 100, 4096)
+  assert.equal(square.width, square.height)
+})
+
+test('withoutExtension drops only the last extension', () => {
+  assert.equal(withoutExtension('cat.photo.png'), 'cat.photo')
+  assert.equal(withoutExtension('.hidden'), '.hidden')
+  assert.equal(withoutExtension('plain'), 'plain')
 })

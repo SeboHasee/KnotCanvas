@@ -24,6 +24,7 @@ function App() {
       if (event.ctrlKey || event.metaKey) {
         if (key === 's') { event.preventDefault(); void save() }
         if (key === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo() }
+        if (key === 'y') { event.preventDefault(); redo() }
         if (key === 'o') { event.preventDefault(); void openProject() }
       } else {
         if (key === 'b') setTool('pencil')

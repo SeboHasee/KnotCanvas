@@ -1,8 +1,9 @@
+import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { ConstructionSettings } from '../engine/construction'
 import type { ConversionOptions } from '../engine/conversion'
 import type { Materials, Pattern } from '../engine/pattern'
-import { MAX_NAME_LENGTH, MAX_PALETTE } from '../editor/tools'
+import { MAX_NAME_LENGTH, MAX_PALETTE, dimensionsAllowed } from '../editor/tools'
 import { t } from '../i18n'
 import type { Editor } from '../state/useEditor'
 
@@ -14,13 +15,15 @@ function longHex(hex: string): string {
 
 function DimensionsPanel({ editor }: PanelProps) {
   const { width, height, setWidth, setHeight, createNew, recoveryBlocked, replaceRecovery } = editor
+  const allowed = dimensionsAllowed(width, height)
   return <div className="panel">
     <h3>{t('dimensions.title')}</h3>
     <div className="fields">
-      <label>{t('dimensions.width')} <input type="number" min="1" value={width} onChange={event => setWidth(Number(event.target.value))} /></label>
-      <label>{t('dimensions.height')} <input type="number" min="1" value={height} onChange={event => setHeight(Number(event.target.value))} /></label>
+      <label>{t('dimensions.width')} <input type="number" min="1" max="4096" value={width} aria-invalid={!allowed} onChange={event => setWidth(Number(event.target.value))} /></label>
+      <label>{t('dimensions.height')} <input type="number" min="1" max="4096" value={height} aria-invalid={!allowed} onChange={event => setHeight(Number(event.target.value))} /></label>
     </div>
-    <button className="wide" onClick={createNew}>{t('dimensions.new')}</button>
+    <p className={allowed ? 'hint' : 'hint warning'}>{t(allowed ? 'dimensions.limits' : 'dimensions.invalid')}</p>
+    <button className="wide" onClick={createNew} disabled={!allowed}>{t('dimensions.new')}</button>
     {recoveryBlocked && <button className="wide" onClick={replaceRecovery}>{t('dimensions.replaceRecovery')}</button>}
   </div>
 }
@@ -40,12 +43,34 @@ function PalettePanel({ editor }: PanelProps) {
   </div>
 }
 
+function SourcePreview({ image, name }: { image: HTMLImageElement; name: string }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const canvas = ref.current
+    const context = canvas?.getContext('2d')
+    if (!canvas || !context) return
+    const scale = Math.min(1, 240 / image.naturalWidth, 120 / image.naturalHeight)
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+  }, [image])
+  return <canvas ref={ref} className="source-preview" role="img" aria-label={t('convert.preview', { name })} />
+}
+
 function ConversionPanel({ editor }: PanelProps) {
-  const { source, colors, setColors, algorithm, setAlgorithm, dithering, setDithering, importImage, convert } = editor
+  const { source, busy, colors, setColors, algorithm, setAlgorithm, dithering, setDithering, importImage, clearImage, convert } = editor
   return <div className="panel">
     <h3>{t('convert.title')}</h3>
-    <p className="hint">{source ? t('convert.source', { name: source.name, width: source.image.width, height: source.image.height }) : t('convert.hint')}</p>
-    <button className="wide" onClick={importImage}>{t('convert.choose')}</button>
+    {source
+      ? <>
+        <SourcePreview image={source.image} name={source.name} />
+        <p className="hint">{t('convert.source', { name: source.name, width: source.image.naturalWidth, height: source.image.naturalHeight })}</p>
+      </>
+      : <p className="hint">{t('convert.hint')}</p>}
+    <div className="button-row">
+      <button className="wide" onClick={importImage}>{t(source ? 'convert.chooseOther' : 'convert.choose')}</button>
+      {source && <button onClick={clearImage}>{t('convert.clear')}</button>}
+    </div>
     <div className="fields">
       <label>{t('convert.colors')} <input type="number" min="2" max="256" value={colors} onChange={event => setColors(Number(event.target.value))} /></label>
       <label>{t('convert.palette')} <select value={algorithm} onChange={event => setAlgorithm(event.target.value as ConversionOptions['algorithm'])}>
@@ -58,7 +83,8 @@ function ConversionPanel({ editor }: PanelProps) {
       <option value="floyd-steinberg">{t('convert.ditherFloyd')}</option>
       <option value="ordered">{t('convert.ditherOrdered')}</option>
     </select></label>
-    <button className="wide primary" disabled={!source} onClick={convert}>{t('convert.run')}</button>
+    <button className="wide primary" disabled={!source || busy} aria-busy={busy} onClick={convert}>{t(busy ? 'convert.busy' : 'convert.run')}</button>
+    {!source && <p className="hint">{t('convert.needImage')}</p>}
   </div>
 }
 

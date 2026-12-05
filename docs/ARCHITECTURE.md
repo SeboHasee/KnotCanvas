@@ -12,6 +12,7 @@
 | `src/editor/tools.ts` | Pure helpers: flood fill, line drawing, limits, palette IDs, file-name cleaning. |
 | `src/editor/history.ts` | Undo history as changes: changed cells, changed settings, or a replaced document. |
 | `src/platform/` | The host interface. See below. |
+| `src/logging/` | The session log: levels, a 500-entry ring buffer, a console mirror, capture of uncaught errors, and an optional sink that the desktop uses to write the log file. See [DEBUGGING.md](DEBUGGING.md). |
 | `src/i18n/` | Translation layer. `en.ts` holds every UI string; `t(key, params)` looks them up. English is the only language so far. |
 | `src-tauri/` | The desktop shell (Rust). See below. |
 
@@ -20,15 +21,16 @@
 UI code does not touch file inputs, downloads, `localStorage`, dialogs or window lifecycle directly. It uses the `Platform` interface in `src/platform/types.ts`, chosen once at start-up:
 
 - `browser.ts`: file input, download link, `localStorage`, `window.confirm`, `window.print`, `beforeunload`.
-- `desktop.ts`: inherits the browser behaviour, which the Windows webview implements natively, and replaces two things. Saving calls the native `save_file` command. The unsaved-changes guard listens for the window's close request.
+- `desktop.ts`: inherits the browser behaviour, which the Windows webview implements natively, and replaces the rest. Saving calls the native `save_file` command. Confirmations call the dialog plugin's `message` command and await the answer: the plugin replaces `window.confirm` with an asynchronous function, so the browser call cannot be used synchronously on the desktop. The unsaved-changes guard listens for the window's close request and awaits the same dialog. Log entries go to the native `append_log` command; `open_log_folder` shows the log folder.
 
 ### Desktop shell
 
-`src-tauri/src/main.rs` creates one window, registers the single-instance plugin so a second launch focuses the first, and exposes one command.
+`src-tauri/src/main.rs` creates one window, registers the single-instance and dialog plugins, chooses the log folder, logs start-up and panics, and exposes three commands.
 
 - `save.rs`: `save_file` receives bytes and a suggested name, shows the native save dialog and writes through a temporary file that is renamed over the target. The webview never supplies or receives a path.
+- `log.rs`: `append_log` appends editor log lines to `knotcanvas.log` (line and length limits, control characters removed, rotation at 1 MiB); `open_log_folder` opens the folder in the system file manager. The webview never learns the folder's path.
 - `startup.rs`: checks for WebView2 on Windows and resolves portable mode before any window exists. See [Windows release](WINDOWS_RELEASE.md).
-- `capabilities/main.json`: the window may listen for events, destroy itself after a confirmed close, and call `save_file`. Nothing else is granted; the file-system, shell and HTTP plugins are not included.
+- `capabilities/main.json`: the window may listen for events, destroy itself after a confirmed close, show a message/confirmation dialog, and call `save_file`, `append_log` and `open_log_folder`. Nothing else is granted; the file-system, shell and HTTP plugins are not included.
 - `tauri.conf.json`: a content-security policy that allows only the app's own scripts and styles, `blob:`/`data:` images and the IPC endpoint.
 
 The mostly browser-independent TypeScript engine is split into:

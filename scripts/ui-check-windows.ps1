@@ -4,11 +4,13 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ui-check-windows.ps1 `
 #     -App <KnotCanvas.exe> [-ExpectDataDir <folder that must be non-empty afterwards>]
+#     [-ExpectLogFile <log file the run must have written>]
 #
 # Written for Windows PowerShell 5.1, which always has the UI Automation assemblies.
 param(
   [Parameter(Mandatory = $true)] [string] $App,
-  [string] $ExpectDataDir
+  [string] $ExpectDataDir,
+  [string] $ExpectLogFile
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -100,16 +102,69 @@ function Get-ColorCount {
   return $null
 }
 
-# The native save dialog belongs to the application but is a window of its own.
-function Find-SaveDialog {
+# Native dialogs (save, open, confirmation) belong to the application but are windows of their own.
+function Find-Dialog {
   if (-not (Update-Window)) { return $null }
   $dialogClass = New-Object System.Windows.Automation.PropertyCondition($Automation::ClassNameProperty, '#32770')
   $owned = $script:window.FindFirst($Descendants, $dialogClass)
   if ($owned) { return $owned }
+  # The file picker of an HTML file input is shown by the WebView2 browser process, not by KnotCanvas.
+  $owners = @($script:process.Id) + @(Get-Process -Name msedgewebview2 -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
   foreach ($candidate in $Automation::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $dialogClass)) {
-    if ($candidate.Current.ProcessId -eq $script:process.Id) { return $candidate }
+    if ($owners -contains $candidate.Current.ProcessId) { return $candidate }
   }
   return $null
+}
+
+function Find-In($Element, $Conditions) {
+  $all = New-Object System.Windows.Automation.AndCondition(,[System.Windows.Automation.Condition[]]$Conditions)
+  return $Element.FindFirst($Descendants, $all)
+}
+
+function Property($Property, $Value) {
+  return New-Object System.Windows.Automation.PropertyCondition($Property, $Value)
+}
+
+# Answer the native OK/Cancel confirmation with the named button.
+function Answer-Confirmation($Button) {
+  $dialog = Wait-For 'the confirmation dialog' { Find-Dialog } 20
+  $target = Wait-For "the $Button button of the confirmation" {
+    Find-In $dialog @((Property $Automation::NameProperty $Button), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button)))
+  } 10
+  $target.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  Wait-For 'the confirmation to close' { -not (Find-Dialog) } 15 | Out-Null
+}
+
+# Type a full path into the native Open dialog and confirm it.
+function Choose-File($Path) {
+  $dialog = Wait-For 'the native open dialog' { Find-Dialog } 30
+  $edit = Wait-For 'the file name box' {
+    Find-In $dialog @((Property $Automation::AutomationIdProperty '1148'), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit)))
+  } 15
+  $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
+  $open = Find-In $dialog @((Property $Automation::AutomationIdProperty '1'), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button)))
+  $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  Wait-For 'the open dialog to close' { -not (Find-Dialog) } 15 | Out-Null
+}
+
+function Find-NameLike($Pattern) {
+  return (Get-Names | Where-Object { $_ -like $Pattern } | Select-Object -First 1)
+}
+
+# A small picture with four colour blocks, wider than tall.
+function New-TestImage {
+  Add-Type -AssemblyName System.Drawing
+  $path = Join-Path ([System.IO.Path]::GetTempPath()) "knotcanvas-ui-check-$PID.png"
+  $bitmap = New-Object System.Drawing.Bitmap 120, 80
+  $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+  $graphics.FillRectangle([System.Drawing.Brushes]::RoyalBlue, 0, 0, 60, 40)
+  $graphics.FillRectangle([System.Drawing.Brushes]::Gold, 60, 0, 60, 40)
+  $graphics.FillRectangle([System.Drawing.Brushes]::SeaGreen, 0, 40, 60, 40)
+  $graphics.FillRectangle([System.Drawing.Brushes]::Crimson, 60, 40, 60, 40)
+  $graphics.Dispose()
+  $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+  $bitmap.Dispose()
+  return $path
 }
 
 try {
@@ -127,7 +182,7 @@ try {
   Check ((Get-Names) -contains 'Unsaved changes') 'the edit is tracked as unsaved'
 
   Invoke-Button 'Save project'
-  $dialog = Wait-For 'the native save dialog' { Find-SaveDialog } 30
+  $dialog = Wait-For 'the native save dialog' { Find-Dialog } 30
   Check $true "the native save command opened a Windows dialog ($($dialog.Current.Name))"
   try {
     $dialog.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
@@ -135,7 +190,7 @@ try {
     $cancel = New-Object System.Windows.Automation.PropertyCondition($Automation::NameProperty, 'Cancel')
     $dialog.FindFirst($Descendants, $cancel).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
   }
-  Wait-For 'the save dialog to close' { -not (Find-SaveDialog) } 15 | Out-Null
+  Wait-For 'the save dialog to close' { -not (Find-Dialog) } 15 | Out-Null
   Check ((Get-Names) -contains 'Unsaved changes') 'cancelling the dialog saves nothing and keeps the editor running'
 
   # Recovery is written half a second after an edit; give the webview time to put it on disk.
@@ -144,11 +199,39 @@ try {
   Start-Editor
   Wait-For "the restarted editor to show $expected" { (Get-Names) -contains $expected } 30 | Out-Null
   Check $true 'the edit was recovered after the application was closed and started again'
+
+  # Replacing the pattern goes through the native confirmation dialog.
+  Invoke-Button 'New blank pattern'
+  Answer-Confirmation 'Cancel'
+  Check ((Get-Names) -contains $expected) 'cancelling New blank pattern keeps the pattern'
+  Invoke-Button 'New blank pattern'
+  Answer-Confirmation 'OK'
+  Wait-For 'the new blank pattern' { Find-NameLike 'New blank pattern created*' } 15 | Out-Null
+  Check ((Get-Names) -contains '1 colors') 'New blank pattern replaced the pattern after OK'
+
+  $image = New-TestImage
+  Invoke-Button 'Choose image'
+  Choose-File $image
+  Wait-For 'the image to load' { Find-NameLike '*loaded. Size set to*' } 20 | Out-Null
+  Check $true 'an image was chosen in the native dialog and decoded'
+  Invoke-Button 'Convert to pattern'
+  Answer-Confirmation 'OK'
+  Wait-For 'the conversion' { Find-NameLike 'Image converted to*' } 60 | Out-Null
+  Check (-not ((Get-Names) -contains '1 colors')) 'the image was converted into a multi-colour pattern'
+  Remove-Item $image -ErrorAction SilentlyContinue
+  # Let the log batch reach the file before the process is stopped.
+  Start-Sleep -Seconds 2
   Stop-Editor
 
   if ($ExpectDataDir) {
     $stored = (Test-Path $ExpectDataDir) -and @(Get-ChildItem $ExpectDataDir -Force).Count -gt 0
     Check $stored "data was stored in $ExpectDataDir"
+  }
+  if ($ExpectLogFile) {
+    Check (Test-Path $ExpectLogFile) "a log file was written to $ExpectLogFile"
+    $logText = Get-Content $ExpectLogFile -Raw
+    Check ($logText -match 'native: KnotCanvas .* started') 'the native side logged its start'
+    Check ($logText -match 'image converted') 'the editor logged the conversion'
   }
   Write-Host 'Editor check passed.'
   exit 0

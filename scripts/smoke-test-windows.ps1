@@ -17,10 +17,14 @@ function Assert($Condition, $Message) {
 }
 
 # Record what is on screen and which processes are alive. Never fails the test itself.
-function Save-Diagnostics($Label) {
+function Save-Diagnostics($Label, $LogFile) {
   try {
     $directory = Join-Path $PWD 'smoke-diagnostics'
     New-Item $directory -ItemType Directory -Force | Out-Null
+    if ($LogFile -and (Test-Path $LogFile)) {
+      Copy-Item $LogFile (Join-Path $directory "$Label-knotcanvas.log")
+      Write-Host "Application log ($Label):`n$(Get-Content $LogFile -Raw)"
+    }
     $processes = Get-Process | Where-Object { $_.ProcessName -match 'KnotCanvas|msedgewebview2' } |
       Select-Object Id, ProcessName, MainWindowTitle | Format-Table -AutoSize | Out-String
     Write-Host "Processes ($Label):`n$processes"
@@ -71,8 +75,9 @@ Assert (-not $app.HasExited) 'the installed application stays running after laun
 Assert (Test-Path (Join-Path $profileData 'EBWebView')) 'the installed application initialised WebView2 in the user profile'
 Stop-KnotCanvas
 
-powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ui-check-windows.ps1') -App $installed
-if ($LASTEXITCODE -ne 0) { Save-Diagnostics 'installed-editor-failure' }
+$installedLog = Join-Path $profileData 'logs\knotcanvas.log'
+powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ui-check-windows.ps1') -App $installed -ExpectLogFile $installedLog
+if ($LASTEXITCODE -ne 0) { Save-Diagnostics 'installed-editor-failure' $installedLog }
 Assert ($LASTEXITCODE -eq 0) 'the installed application passed the editor check'
 Stop-KnotCanvas
 
@@ -100,8 +105,9 @@ Assert (-not $app.HasExited) 'the portable application stays running after launc
 Assert (Test-Path (Join-Path $dataDir 'EBWebView')) 'the portable application initialised WebView2 in KnotCanvasData'
 Stop-KnotCanvas
 
-powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ui-check-windows.ps1') -App $portable -ExpectDataDir $dataDir
-if ($LASTEXITCODE -ne 0) { Save-Diagnostics 'portable-editor-failure' }
+$portableLog = Join-Path $dataDir 'logs\knotcanvas.log'
+powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ui-check-windows.ps1') -App $portable -ExpectDataDir $dataDir -ExpectLogFile $portableLog
+if ($LASTEXITCODE -ne 0) { Save-Diagnostics 'portable-editor-failure' $portableLog }
 Assert ($LASTEXITCODE -eq 0) 'the portable application passed the editor check'
 Stop-KnotCanvas
 Assert (-not (Test-Path $profileData)) 'portable mode wrote nothing to the user profile'

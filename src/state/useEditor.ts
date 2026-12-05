@@ -10,8 +10,11 @@ import { PROJECT_MIME_TYPE, decodeProjectFile, encodeProjectFile } from '../engi
 import type { ProjectDocument } from '../engine/projectFile'
 import { EMPTY_HISTORY, amend, entryFor, record, redo as redoStep, undo as undoStep } from '../editor/history'
 import type { History, HistoryEntry } from '../editor/history'
-import { MAX_AXIS, MAX_NAME_LENGTH, MAX_PROJECT_FILE_BYTES, dimensionsAllowed, nextColorId, safeFileName } from '../editor/tools'
+import {
+  MAX_AXIS, MAX_NAME_LENGTH, MAX_PROJECT_FILE_BYTES, dimensionsAllowed, matchAspect, nextColorId, safeFileName, withoutExtension,
+} from '../editor/tools'
 import { t } from '../i18n'
+import { log, logText } from '../logging/logger'
 import type { Platform, SaveRequest } from '../platform'
 
 const RECOVERY_KEY = 'knotcanvas-recovery-v1'
@@ -44,7 +47,8 @@ function readRecovery(platform: Platform): ProjectDocument & { recoveryBlocked: 
       const construction = settings ? parseConstruction(JSON.parse(settings)) : { ...DEFAULT_CONSTRUCTION }
       return { pattern, construction, recoveryBlocked: false }
     }
-  } catch {
+  } catch (error) {
+    log.warn('recovery data unreadable', error)
     return { ...blank(), recoveryBlocked: true }
   }
   return { ...blank(), recoveryBlocked: false }
@@ -76,6 +80,7 @@ export function useEditor(platform: Platform) {
   const [algorithm, setAlgorithm] = useState<ConversionOptions['algorithm']>('median-cut')
   const [dithering, setDithering] = useState<ConversionOptions['dithering']>('none')
   const [source, setSource] = useState<SourceImage | null>(null)
+  const [busy, setBusy] = useState(false)
   const [showInstructions, setShowInstructions] = useState(false)
   const [dirty, setDirty] = useState(false)
   const dirtyRef = useRef(dirty)
@@ -110,6 +115,7 @@ export function useEditor(platform: Platform) {
       if (options.check === 'document') checkPattern(next)
       else if (options.check === 'settings') checkPatternSettings(next)
     } catch (error) {
+      log.warn('change rejected', error)
       setMessage(t('msg.changeRejected', { reason: reason(error, t('msg.invalidProject')) }))
       return false
     }
@@ -136,8 +142,9 @@ export function useEditor(platform: Platform) {
     let result
     try {
       result = move(historyRef.current, snapshot())
-    } catch {
+    } catch (error) {
       // The history no longer fits the pattern. Keep the pattern and drop the history rather than apply it wrongly.
+      log.error('undo history could not be applied', error)
       setHistory(EMPTY_HISTORY)
       setMessage(t('msg.historyDropped'))
       return
@@ -158,7 +165,8 @@ export function useEditor(platform: Platform) {
       try {
         platform.storage.set(RECOVERY_KEY, serializeProject(pattern))
         platform.storage.set(RECOVERY_CONSTRUCTION_KEY, JSON.stringify(construction))
-      } catch {
+      } catch (error) {
+        log.warn('recovery write failed', error)
         setMessage(t('msg.recoveryWriteFailed'))
       }
     }, 500)
@@ -195,9 +203,11 @@ export function useEditor(platform: Platform) {
         extensions: ['knotcanvas'],
       })
       if (result === 'cancelled') return
+      log.info('project saved')
       if (patternRef.current === current.pattern && constructionRef.current === current.construction) setDirty(false)
       setMessage(t(platform.kind === 'desktop' ? 'msg.savedDesktop' : 'msg.savedBrowser'))
     } catch (error) {
+      log.error('save failed', error)
       setMessage(t('msg.saveFailed', { reason: reason(error) }))
     }
   }, [platform, snapshot])
@@ -207,6 +217,7 @@ export function useEditor(platform: Platform) {
       const result = await platform.saveFile(await build())
       if (result === 'saved' && platform.kind === 'desktop') setMessage(t('msg.exported'))
     } catch (error) {
+      log.error('export failed', error)
       setMessage(t('msg.exportFailed', { reason: reason(error) }))
     }
   }, [platform])
@@ -232,61 +243,147 @@ export function useEditor(platform: Platform) {
     setTimeout(() => platform.print(), 100)
   }, [platform])
 
-  const confirmReplacement = useCallback(() => platform.confirm(t('confirm.replace')), [platform])
+  /** Ask before the document is replaced. A dialog that cannot be shown counts as Cancel and is reported. */
+  const confirmReplacement = useCallback(async (action: string) => {
+    try {
+      const confirmed = await platform.confirm(t('confirm.replace'))
+      log.info(`${action}: replacement ${confirmed ? 'confirmed' : 'cancelled'}`)
+      return confirmed
+    } catch (error) {
+      log.error(`${action}: confirmation dialog failed`, error)
+      setMessage(t('msg.confirmFailed', { reason: reason(error) }))
+      return false
+    }
+  }, [platform])
 
   const createNew = useCallback(async () => {
     if (!dimensionsAllowed(width, height)) { setMessage(t('msg.dimensionLimits')); return }
-    if (await confirmReplacement()) replace(createPattern(width, height))
+    if (!await confirmReplacement('new pattern')) return
+    if (replace(createPattern(width, height))) {
+      log.info('new pattern', { width, height })
+      setMessage(t('msg.created', { width, height }))
+    }
   }, [confirmReplacement, height, replace, width])
 
   const openProject = useCallback(async () => {
     const file = await platform.pickFile('.knotcanvas,application/json,application/zip')
-    if (!file || !await confirmReplacement()) return
+    if (!file || !await confirmReplacement('open project')) return
     try {
       if (file.size > MAX_PROJECT_FILE_BYTES) throw new Error(t('msg.fileTooLarge'))
       const opened = await decodeProjectFile(new Uint8Array(await file.blob.arrayBuffer()))
       const next = opened.pattern
       if (next.width > MAX_AXIS || next.height > MAX_AXIS) throw new Error(t('msg.projectTooLarge'))
-      if (replace(next, opened.construction)) setMessage(t(opened.sourceVersion === 1 ? 'msg.openedMigrated' : 'msg.opened'))
+      if (replace(next, opened.construction)) {
+        log.info('project opened', { bytes: file.size, width: next.width, height: next.height, sourceVersion: opened.sourceVersion })
+        setMessage(t(opened.sourceVersion === 1 ? 'msg.openedMigrated' : 'msg.opened'))
+      }
     } catch (error) {
+      log.error('open failed', error)
       setMessage(t('msg.openFailed', { reason: reason(error) }))
     }
   }, [confirmReplacement, platform, replace])
 
   const importImage = useCallback(async () => {
-    const file = await platform.pickFile('image/*')
+    let file
+    try {
+      file = await platform.pickFile('image/*')
+    } catch (error) {
+      log.error('image picker failed', error)
+      setMessage(t('msg.imageFailed', { reason: reason(error) }))
+      return
+    }
     if (!file) return
+    log.info('image chosen', { type: file.blob.type || 'unknown', bytes: file.size })
+    setMessage(t('msg.imageLoading', { name: file.name }))
     const url = URL.createObjectURL(file.blob)
     const image = new Image()
-    image.onload = () => { setSource({ image, name: file.name }); URL.revokeObjectURL(url) }
-    image.onerror = () => { URL.revokeObjectURL(url); setMessage(t('msg.imageUndecodable')) }
+    image.onload = () => {
+      URL.revokeObjectURL(url)
+      if (!image.naturalWidth || !image.naturalHeight) {
+        log.warn('image has no size')
+        setMessage(t('msg.imageUndecodable'))
+        return
+      }
+      // Match the pattern to the image's proportions so the conversion is not letterboxed.
+      const size = matchAspect(image.naturalWidth, image.naturalHeight, width)
+      setWidth(size.width)
+      setHeight(size.height)
+      setSource({ image, name: file.name })
+      log.info('image loaded', { width: image.naturalWidth, height: image.naturalHeight, pattern: size })
+      setMessage(t('msg.imageReady', { name: file.name, width: size.width, height: size.height }))
+    }
+    image.onerror = () => {
+      URL.revokeObjectURL(url)
+      log.warn('image could not be decoded', { type: file.blob.type || 'unknown' })
+      setMessage(t('msg.imageUndecodable'))
+    }
     image.src = url
-  }, [platform])
+  }, [platform, width])
+
+  const clearImage = useCallback(() => setSource(null), [])
 
   const convert = useCallback(async () => {
-    if (!source) return
+    if (!source || busy) return
     if (!dimensionsAllowed(width, height) || !Number.isSafeInteger(colors) || colors < 2 || colors > 256) {
       setMessage(t('msg.conversionLimits'))
       return
     }
-    if (!await confirmReplacement()) return
+    if (!await confirmReplacement('convert image')) return
+    setBusy(true)
+    setMessage(t('msg.converting'))
+    // Let the busy state paint before the conversion holds the main thread.
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const started = performance.now()
     try {
       const { image, name } = source
       const canvas = document.createElement('canvas')
       canvas.width = width
       canvas.height = height
-      const context = canvas.getContext('2d')
+      const context = canvas.getContext('2d', { willReadFrequently: true })
       if (!context) throw new Error(t('msg.canvasUnavailable'))
       // Fit the image inside the target, preserving its aspect ratio.
-      const scale = Math.min(width / image.width, height / image.height)
-      context.drawImage(image, (width - image.width * scale) / 2, (height - image.height * scale) / 2, image.width * scale, image.height * scale)
+      const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight)
+      const drawWidth = image.naturalWidth * scale
+      const drawHeight = image.naturalHeight * scale
+      context.drawImage(image, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight)
       const result = convertImage(context.getImageData(0, 0, width, height).data, width, height, { width, height, maxColors: colors, algorithm, dithering })
-      const converted = { ...createPattern(width, height, name.slice(0, MAX_NAME_LENGTH) || t('app.convertedName')), ...result }
-      if (replace(converted)) setMessage(t('msg.converted'))
+      const patternName = withoutExtension(name).slice(0, MAX_NAME_LENGTH) || t('app.convertedName')
+      const converted = { ...createPattern(width, height, patternName), ...result }
+      if (replace(converted)) {
+        log.info('image converted', {
+          width, height, colors: result.palette.length, algorithm, dithering, ms: Math.round(performance.now() - started),
+        })
+        setMessage(t('msg.converted', { colors: result.palette.length }))
+      }
     } catch (error) {
+      log.error('conversion failed', error)
       setMessage(t('msg.conversionFailed', { reason: reason(error) }))
+    } finally {
+      setBusy(false)
     }
-  }, [algorithm, colors, confirmReplacement, dithering, height, replace, source, width])
+  }, [algorithm, busy, colors, confirmReplacement, dithering, height, replace, source, width])
+
+  const saveDebugLog = useCallback(async () => {
+    log.info('debug log saved by the user', { platform: platform.kind, version: __APP_VERSION__, userAgent: navigator.userAgent })
+    try {
+      await platform.saveFile({
+        suggestedName: 'knotcanvas-debug-log.txt', data: logText(), mimeType: 'text/plain',
+        filterName: t('file.logFilter'), extensions: ['txt'],
+      })
+    } catch (error) {
+      log.error('saving the debug log failed', error)
+      setMessage(t('msg.exportFailed', { reason: reason(error) }))
+    }
+  }, [platform])
+
+  const openLogFolder = useCallback(async () => {
+    try {
+      await platform.openLogFolder?.()
+    } catch (error) {
+      log.error('opening the log folder failed', error)
+      setMessage(t('msg.logFolderFailed', { reason: reason(error) }))
+    }
+  }, [platform])
 
   const rename = useCallback((name: string) => {
     const current = patternRef.current
@@ -331,7 +428,12 @@ export function useEditor(platform: Platform) {
   }, [update])
 
   const replaceRecovery = useCallback(async () => {
-    if (await platform.confirm(t('confirm.replaceRecovery'))) setRecoveryBlocked(false)
+    try {
+      if (await platform.confirm(t('confirm.replaceRecovery'))) setRecoveryBlocked(false)
+    } catch (error) {
+      log.error('recovery confirmation failed', error)
+      setMessage(t('msg.confirmFailed', { reason: reason(error) }))
+    }
   }, [platform])
 
   const zoomBy = useCallback((delta: number) => {
@@ -340,11 +442,11 @@ export function useEditor(platform: Platform) {
 
   return {
     pattern, patternRef, construction, selected, tool, zoom, showGrid, cursor, message, width, height, colors, algorithm,
-    dithering, source, showInstructions, dirty, recoveryBlocked,
+    dithering, source, busy, showInstructions, dirty, recoveryBlocked, hasLogFolder: Boolean(platform.openLogFolder),
     canUndo: history.past.length > 0, canRedo: history.future.length > 0,
     setSelected, setTool, setShowGrid, setCursor, setWidth, setHeight, setColors, setAlgorithm, setDithering,
     setShowInstructions, zoomBy, undo, redo, save, exportSvgFile, exportCsvFile, exportPngFile, print,
-    createNew, openProject, importImage, convert, rename, addColor, editColor, setStartingDirection, setConstruction,
+    createNew, openProject, importImage, clearImage, convert, saveDebugLog, openLogFolder, rename, addColor, editColor, setStartingDirection, setConstruction,
     applyCells, replaceRecovery,
   }
 }
