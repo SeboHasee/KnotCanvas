@@ -29,6 +29,7 @@ $App = (Resolve-Path $App).Path
 $script:process = $null
 $script:window = $null
 $script:confirmationCandidates = @()
+$image = $null
 
 function Check($Condition, $Message) {
   if (-not $Condition) { throw "FAILED: $Message" }
@@ -173,11 +174,20 @@ function Answer-Confirmation($Button) {
 function Choose-File($Path) {
   $dialog = Wait-For 'the native open dialog' { Find-Dialog } 30
   $edit = Wait-For 'the file name box' {
-    Find-In $dialog @((Property $Automation::AutomationIdProperty '1148'), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit)))
+    # Modern common dialogs put ID 1148 on a ComboBox containing the Edit.
+    $container = $dialog.FindFirst($Descendants, (Property $Automation::AutomationIdProperty '1148'))
+    if ($container) {
+      if ($container.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) { return $container }
+      $child = $container.FindFirst($Descendants, (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit)))
+      if ($child) { return $child }
+    }
+    Find-In $dialog @((Property $Automation::NameProperty 'File name:'), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit)))
   } 15
   $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
   $open = Wait-For 'the Open button' {
-    Find-In $dialog @((Property $Automation::AutomationIdProperty '1'), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button)))
+    $button = Find-In $dialog @((Property $Automation::AutomationIdProperty '1'), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button)))
+    if ($button) { return $button }
+    Find-In $dialog @((Property $Automation::NameProperty 'Open'), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button)))
   } 15
   $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
   Wait-For 'the open dialog to close' { -not (Find-Dialog) } 15 | Out-Null
@@ -254,7 +264,6 @@ try {
   Answer-Confirmation 'OK'
   Wait-For 'the conversion' { Find-NameLike 'Image converted to*' } 60 | Out-Null
   Check (-not ((Get-Names) -contains '1 colors')) 'the image was converted into a multi-colour pattern'
-  Remove-Item $image -ErrorAction SilentlyContinue
   # Let the log batch reach the file before the process is stopped.
   Start-Sleep -Seconds 2
   Stop-Editor
@@ -282,7 +291,20 @@ try {
       Write-Host "UI Automation root: $($script:window.Current.Name); class: $($script:window.Current.ClassName); process: $($script:window.Current.ProcessId)"
       Write-Host "Accessible names: $((Get-Names | Select-Object -First 80) -join ' | ')"
       if ($script:confirmationCandidates) { Write-Host "Confirmation candidates: $($script:confirmationCandidates -join ' | ')" }
+      $dialog = Find-Dialog
+      if ($dialog) {
+        Write-Host "Native dialog controls:"
+        foreach ($element in $dialog.FindAll($Descendants, $Everything)) {
+          try {
+            $current = $element.Current
+            $patterns = ($element.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName }) -join ','
+            Write-Host "name=[$($current.Name)] id=[$($current.AutomationId)] type=[$($current.ControlType.ProgrammaticName)] class=[$($current.ClassName)] patterns=[$patterns]"
+          } catch { Write-Host "Could not inspect dialog control: $_" }
+        }
+      }
     }
   } catch { Write-Host "Could not inspect the application window: $_" }
   exit 1
+} finally {
+  if ($image) { Remove-Item -LiteralPath $image -ErrorAction SilentlyContinue }
 }

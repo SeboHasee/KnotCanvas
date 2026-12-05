@@ -12,6 +12,8 @@ The [following run](https://github.com/SeboHasee/KnotCanvas/actions/runs/4751910
 
 This is not a published release.
 
+The [latest checked run](https://github.com/SeboHasee/KnotCanvas/actions/runs/47521572529) built both packages and passed the installed editor's recovery and New blank pattern Cancel/OK checks. It then failed in the smoke test's filename-field lookup, before choosing the test image: the lookup required automation ID `1148` and control type Edit on the same element. The test now also searches the edit inside that filename container and falls back to the named filename edit; the Open button has a name-based fallback too. Failures print native-dialog control IDs, types and supported patterns, and the temporary image is removed on both success and failure. Image conversion, log assertions and the extended portable check still await a passing Windows run.
+
 The release workflow will not publish while the smoke test fails. When a run fails, the `smoke-diagnostics` artifact holds screenshots, process lists and the application log from the runner.
 
 ## What is built
