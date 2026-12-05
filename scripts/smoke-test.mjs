@@ -6,8 +6,10 @@
 //        [--port <number>]
 //
 // Drivers:
-//   cdp        Windows. The app is started with WebView2 remote debugging on a
-//              local port and driven over the Chrome DevTools Protocol.
+//   cdp        The app is started with WebView2 remote debugging on a local
+//              port and driven over the Chrome DevTools Protocol. On GitHub's
+//              Windows runners that port never opened, so CI checks Windows
+//              builds with scripts/ui-check-windows.ps1 instead.
 //   webdriver  Linux. The app is driven through tauri-driver (WebKitWebDriver).
 //
 // For checking this script itself against an ordinary browser:

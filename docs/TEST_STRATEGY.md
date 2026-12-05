@@ -11,11 +11,12 @@
 - `engine/projectFile.test.ts`: version 2 layout and round trip, migration of a saved version 1 fixture without loss, detection by content, limits, newer-version and unknown-feature refusal, and twenty kinds of malformed file.
 - `engine/construction.test.ts`: all eight orientation combinations with hand-written expectations, that each is a rotation and not a mirror, and settings validation.
 - `editor/tools.test.ts`: dimension limits, flood fill, line drawing, palette IDs and file-name cleaning.
+- `editor/history.test.ts`: cell differences, choice of entry kind, undo and redo across cell, settings and document steps, one step per brush stroke, refusal to apply a step to the wrong pattern, and the step-count and memory bounds.
 - `i18n/i18n.test.ts`: lookup, placeholders, locale fallback and well-formed strings.
 
 `cargo test` in `src-tauri` covers the desktop shell: file-name and extension validation, atomic writes, and portable-mode folder resolution including the unwritable case.
 
-`scripts/smoke-test.mjs` starts a built desktop executable and checks that the editor renders, the desktop platform layer is active, an edit updates the UI, the native save command is reachable and rejects invalid input, and recovery is written. It drives the app through WebDriver (`tauri-driver`) on Linux and through the Chrome DevTools Protocol on Windows. `scripts/smoke-test-windows.ps1` wraps it on Windows with a silent install, a plain launch check, uninstall and a portable-mode run.
+`scripts/smoke-test.mjs` starts a built desktop executable and checks that the editor renders, the desktop platform layer is active, an edit updates the UI, the native save command is reachable and rejects invalid input, and recovery is written. It drives the app through WebDriver (`tauri-driver`) on Linux. On Windows, `scripts/smoke-test-windows.ps1` does a silent install, a plain launch check, an editor check, uninstall and a portable-mode run; its editor check is `scripts/ui-check-windows.ps1`, which uses Windows UI Automation to press buttons and read the window, including opening and cancelling the native save dialog and restarting to see recovery. Whether it passes on the runner is recorded in [Windows release](WINDOWS_RELEASE.md#current-status).
 
 CI (`.github/workflows/ci.yml`) runs the unit tests, lint and web build on Linux, and the Rust checks, Windows build and smoke test on a Windows runner, for every pull-request commit and every push to `main`.
 
@@ -43,7 +44,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 3. Import a transparent, non-square image; compare conversion options, check white margins, edit the result and confirm replacement/undo.
 4. Download and reopen a project, then reload to check localStorage recovery in the same profile. Test unavailable storage or unreadable recovery and verify the warning/opt-in replacement behavior. Recovery is profile-dependent, not a backup.
 5. Inspect SVG, CSV, PNG with grid on/off, and the browser print view/print-to-PDF. Browser PDF is not a professional export. Check untrusted project rejection and CSV formula-like color names.
-6. Exercise boundaries carefully: check creation, conversion, open and recovery at and above 4,096 cells per axis and 250,000 total. Verify project validation separately enforces the total, but not the per-axis limit. Check the 4,096-color palette limit, 24 MiB file-input and 8 Mi code-unit parser limits, and 256-code-unit name inputs. Using a disposable near-limit project, check that a change exceeding serialization limits is rejected without changing the pattern, and that save failures are reported.
+6. Exercise boundaries carefully: check creation, conversion, open and recovery at and above 4,096 cells per axis and 250,000 total. Verify project validation separately enforces the total, but not the per-axis limit. Check the 4,096-color palette limit, 24 MiB file-input and 8 Mi code-unit parser limits, and 256-code-unit name inputs. Check that a name or palette change beyond a limit is rejected without changing the pattern, and that save failures are reported. A project whose version 1 JSON form would exceed 8 Mi code units can be edited and saved, but recovery reports that it could not be written.
 7. With disposable data, confirm a valid version-1 project above the per-axis limit is rejected by the editor. Put the same project in recovery and verify it remains untouched and automatic recovery writes are blocked until explicit replacement.
 
 ## Manual Windows checks

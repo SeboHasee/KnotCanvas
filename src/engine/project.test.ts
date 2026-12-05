@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Pattern } from './pattern.ts';
-import { exportCsv, exportSvg, parseProject, serializeProject } from './project.ts';
+import { checkPattern, checkPatternSettings, exportCsv, exportSvg, parseProject, serializeProject } from './project.ts';
 
 function fixture(): Pattern {
   return {
@@ -110,4 +110,18 @@ test('very wide grids export without exceeding argument limits', () => {
   pattern.height = 1;
   pattern.cells = Array(pattern.width).fill('a');
   assert.match(exportCsv(pattern), /"150000","a","150000"/);
+});
+
+test('checkPatternSettings checks limits and palette without reading cells', () => {
+  const pattern = fixture();
+  checkPatternSettings(pattern);
+  checkPattern(pattern);
+  assert.throws(() => checkPatternSettings({ ...pattern, name: 'x'.repeat(257) }), /Invalid or oversized/);
+  assert.throws(() => checkPatternSettings({ ...pattern, palette: [...pattern.palette, { id: 'a', name: 'Twice', hex: '#000000' }] }), /Duplicate/);
+  assert.throws(() => checkPatternSettings({ ...pattern, palette: [{ id: 'a', name: 'Bad', hex: 'red' }] }), /hex/);
+  assert.throws(() => checkPatternSettings({ ...pattern, cells: pattern.cells.slice(1) }), /cells length/);
+  // Cell contents are the caller's responsibility here; the full check still catches them.
+  const stray = { ...pattern, cells: pattern.cells.map(() => 'missing') };
+  checkPatternSettings(stray);
+  assert.throws(() => checkPattern(stray), /unknown palette color/);
 });

@@ -83,8 +83,11 @@ export function createPattern(width: number, height: number, name = 'Untitled Pa
   };
 }
 
-/** Throw when a pattern cannot be interpreted as a complete alpha pattern. */
-export function validatePattern(pattern: Pattern): void {
+/**
+ * Validate everything except the contents of the cell array and return the
+ * palette IDs. Enough for an edit that keeps the cells and every palette ID.
+ */
+export function validatePatternSettings(pattern: Pattern): Set<string> {
   if (pattern === null || typeof pattern !== 'object' || Array.isArray(pattern)) {
     throw new Error('Pattern must be an object');
   }
@@ -113,6 +116,12 @@ export function validatePattern(pattern: Pattern): void {
   if (!Array.isArray(pattern.cells) || pattern.cells.length !== pattern.width * pattern.height) {
     throw new Error('Pattern cells length must equal width × height');
   }
+  return ids;
+}
+
+/** Throw when a pattern cannot be interpreted as a complete alpha pattern. */
+export function validatePattern(pattern: Pattern): void {
+  const ids = validatePatternSettings(pattern);
   for (let i = 0; i < pattern.cells.length; i++) {
     if (typeof pattern.cells[i] !== 'string' || !ids.has(pattern.cells[i])) {
       throw new Error(`Cell ${i} references an unknown palette color: ${String(pattern.cells[i])}`);

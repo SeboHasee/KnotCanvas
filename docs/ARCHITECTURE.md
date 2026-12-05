@@ -10,6 +10,7 @@
 | `src/state/useEditor.ts` | The editor store: pattern, undo/redo, selection, tool, conversion options, messages, and every action the UI can perform. |
 | `src/components/` | `PatternCanvas` (drawing and pointer input) and the top bar, sidebar, toolbar, status bar, inspector panels and instructions view. Components hold no pattern state of their own. |
 | `src/editor/tools.ts` | Pure helpers: flood fill, line drawing, limits, palette IDs, file-name cleaning. |
+| `src/editor/history.ts` | Undo history as changes: changed cells, changed settings, or a replaced document. |
 | `src/platform/` | The host interface. See below. |
 | `src/i18n/` | Translation layer. `en.ts` holds every UI string; `t(key, params)` looks them up. English is the only language so far. |
 | `src-tauri/` | The desktop shell (Rust). See below. |
@@ -36,12 +37,14 @@ The mostly browser-independent TypeScript engine is split into:
 | --- | --- |
 | `src/engine/pattern.ts` | Pattern validation, row traversal, run generation, reconstruction and material counts. |
 | `src/engine/conversion.ts` | RGBA sampling, alpha compositing, quantization and dithering to palette IDs. |
-| `src/engine/project.ts` | Version 1 JSON parsing/serialization (still used for recovery and edit validation) and SVG/CSV export. |
+| `src/engine/project.ts` | Project limit checks, version 1 JSON parsing/serialization (still used for recovery) and SVG/CSV export. |
 | `src/engine/projectFile.ts` | Project files: writes version 2, reads version 1 or 2 by content. See [PROJECT_FORMAT.md](PROJECT_FORMAT.md). |
 | `src/engine/zip.ts` | Dependency-free ZIP reader/writer with entry-count, size and path limits. |
 | `src/engine/construction.ts` | Construction settings and the mapping between knot positions and design cells. |
 
-`PatternCanvas` draws the grid onto a canvas and uses pointer coordinates to paint, flood-fill or sample cells. The brush rasterizes a line between sampled pointer cells; painting a continuous stroke normally creates one undo history entry. Renaming, palette edits and whole-pattern replacements (new, open, convert) are checked with `serializeProject` before they are applied, and rejected if they break a project limit. Brush and fill edits skip that check: they only rearrange palette IDs the pattern already uses, so they cannot break a limit. Each paint sample still copies the cell array, and drawing runs on the main thread. Undo/redo uses in-memory snapshots.
+`PatternCanvas` draws the grid onto a canvas and uses pointer coordinates to paint, flood-fill or sample cells. The brush rasterizes a line between sampled pointer cells; painting a continuous stroke normally creates one undo history entry. Edits are checked against the project limits before they are applied, and rejected if they break one. The check matches the edit: a whole-pattern replacement (new, open, convert) is validated completely, once; renaming and palette edits are validated without reading the cells; brush and fill edits need no check because they only rearrange palette IDs the pattern already uses. No edit serializes the project. Each paint sample still copies the cell array and compares it with the start of the stroke, and drawing runs on the main thread.
+
+Undo/redo stores changes, not copies. A brush stroke or fill stores the changed cell positions with their old and new colours; a rename, palette or construction edit stores the settings without cells; only a replaced pattern stores both documents. History keeps up to 200 steps within a budget of about 64 MiB and drops the oldest steps first. A step is applied only if the cells it expects are there; otherwise the history is cleared and the pattern is left alone. History is not saved in project files or recovery.
 
 ## Data flow and format
 
@@ -65,4 +68,4 @@ The app processes chosen files locally and contains no implemented network uploa
 
 ## Next steps
 
-See [Plan.md](../Plan.md). The remaining M2 changes are typed cell arrays in memory, diff-based history, save in place, autosave, recent files and a crash-safe recovery journal.
+See [Plan.md](../Plan.md). The remaining M2 changes are typed cell arrays in memory, save in place, autosave, recent files and a crash-safe recovery journal.

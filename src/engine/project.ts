@@ -1,4 +1,4 @@
-import { validatePattern, type Pattern } from './pattern.ts';
+import { validatePattern, validatePatternSettings, type Pattern } from './pattern.ts';
 
 const VERSION = 1;
 const MAX_PROJECT_LENGTH = 8 * 1024 * 1024;
@@ -20,7 +20,7 @@ function checkText(value: unknown): boolean {
 }
 
 // Bound work before invoking the engine validator, including on programmatic exports.
-function checkPattern(value: unknown): asserts value is Pattern {
+function checkSettingLimits(value: unknown): asserts value is Pattern {
   if (!isRecord(value) ||
       !hasKeys(value, ['id', 'name', 'width', 'height', 'cells', 'palette', 'startingDirection']) ||
       !checkText(value.id) || !checkText(value.name) ||
@@ -37,6 +37,21 @@ function checkPattern(value: unknown): asserts value is Pattern {
       throw new Error('Invalid or oversized project palette');
     }
   }
+}
+
+/**
+ * Check a pattern against the project limits without reading its cells. Use it
+ * for edits that keep the cell array and every palette ID, such as renaming or
+ * recolouring; anything that replaces cells needs `checkPattern`.
+ */
+export function checkPatternSettings(pattern: Pattern): void {
+  checkSettingLimits(pattern);
+  validatePatternSettings(pattern);
+}
+
+/** Check a whole pattern against the project limits. */
+export function checkPattern(value: unknown): asserts value is Pattern {
+  checkSettingLimits(value);
   if (!value.cells.every(checkText)) throw new Error('Invalid or oversized project cells');
   validatePattern(value as Pattern);
 }

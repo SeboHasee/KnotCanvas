@@ -3,11 +3,13 @@ import { createPattern } from '../engine/pattern'
 import type { Pattern } from '../engine/pattern'
 import { convertImage } from '../engine/conversion'
 import type { ConversionOptions } from '../engine/conversion'
-import { exportCsv, exportSvg, parseProject, serializeProject } from '../engine/project'
+import { checkPattern, checkPatternSettings, exportCsv, exportSvg, parseProject, serializeProject } from '../engine/project'
 import { DEFAULT_CONSTRUCTION, parseConstruction } from '../engine/construction'
 import type { ConstructionSettings } from '../engine/construction'
 import { PROJECT_MIME_TYPE, decodeProjectFile, encodeProjectFile } from '../engine/projectFile'
 import type { ProjectDocument } from '../engine/projectFile'
+import { EMPTY_HISTORY, amend, entryFor, record, redo as redoStep, undo as undoStep } from '../editor/history'
+import type { History, HistoryEntry } from '../editor/history'
 import { MAX_AXIS, MAX_NAME_LENGTH, MAX_PROJECT_FILE_BYTES, dimensionsAllowed, nextColorId, safeFileName } from '../editor/tools'
 import { t } from '../i18n'
 import type { Platform, SaveRequest } from '../platform'
@@ -15,10 +17,17 @@ import type { Platform, SaveRequest } from '../platform'
 const RECOVERY_KEY = 'knotcanvas-recovery-v1'
 // Construction settings are recovered beside the version 1 pattern so older recovery data stays readable.
 const RECOVERY_CONSTRUCTION_KEY = 'knotcanvas-recovery-construction-v1'
-const HISTORY_LIMIT = 50
 
 export type Tool = 'pencil' | 'fill' | 'eyedropper'
 export type SourceImage = { image: HTMLImageElement; name: string }
+
+/**
+ * How much of a candidate is checked against the project limits before it is applied.
+ * `document`: everything, for a replaced pattern. `settings`: everything but the
+ * cells, for edits that keep them. `none`: edits that cannot break a limit.
+ */
+type Check = 'document' | 'settings' | 'none'
+type UpdateOptions = { check: Check; construction?: ConstructionSettings; stroke?: 'start' | 'continue' }
 
 function reason(error: unknown, fallback = t('msg.unknownError')): string {
   return error instanceof Error ? error.message : fallback
@@ -49,8 +58,10 @@ export function useEditor(platform: Platform) {
   const patternRef = useRef(pattern)
   const [construction, setConstructionState] = useState<ConstructionSettings>(initial.construction)
   const constructionRef = useRef(construction)
-  const [past, setPast] = useState<ProjectDocument[]>([])
-  const [future, setFuture] = useState<ProjectDocument[]>([])
+  const [history, setHistoryState] = useState<History>(EMPTY_HISTORY)
+  const historyRef = useRef(history)
+  // The brush stroke in progress: the document it started from and the history entry it has produced so far.
+  const strokeRef = useRef<{ base: ProjectDocument; entry: HistoryEntry } | null>(null)
   const [selected, setSelected] = useState(pattern.palette[0].id)
   const [tool, setTool] = useState<Tool>('pencil')
   const [zoom, setZoom] = useState(100)
@@ -75,60 +86,71 @@ export function useEditor(platform: Platform) {
     { pattern: patternRef.current, construction: constructionRef.current }
   ), [])
 
-  /**
-   * Apply a candidate pattern and, optionally, construction settings. Unless
-   * `trusted`, the candidate is first checked against the project limits by
-   * serializing it; a failing candidate is rejected and reported.
-   */
-  const update = useCallback((next: Pattern, history = true, nextConstruction?: ConstructionSettings, trusted = false) => {
-    if (!trusted) {
-      try {
-        serializeProject(next)
-      } catch (error) {
-        setMessage(t('msg.changeRejected', { reason: reason(error, t('msg.invalidProject')) }))
-        return false
-      }
-    }
-    if (history) {
-      const current = snapshot()
-      setPast(previous => [...previous.slice(-(HISTORY_LIMIT - 1)), current])
-      setFuture([])
-    }
-    patternRef.current = next
-    setPattern(next)
-    if (nextConstruction) {
-      constructionRef.current = nextConstruction
-      setConstructionState(nextConstruction)
-    }
-    setDirty(true)
-    return true
-  }, [snapshot])
+  const setHistory = useCallback((next: History) => {
+    historyRef.current = next
+    setHistoryState(next)
+  }, [])
 
-  const restore = useCallback((target: ProjectDocument) => {
+  const show = useCallback((target: ProjectDocument) => {
     patternRef.current = target.pattern
     constructionRef.current = target.construction
     setPattern(target.pattern)
     setConstructionState(target.construction)
-    setWidth(target.pattern.width)
-    setHeight(target.pattern.height)
     setDirty(true)
   }, [])
 
-  const undo = useCallback(() => {
-    if (!past.length) return
-    const current = snapshot()
-    setFuture(next => [...next, current])
-    setPast(past.slice(0, -1))
-    restore(past[past.length - 1])
-  }, [past, restore, snapshot])
+  /**
+   * Apply a candidate pattern and, optionally, construction settings, as one
+   * undo step. A candidate that fails its check is rejected and reported.
+   * `stroke: 'continue'` folds the change into the step of the brush stroke in
+   * progress, so one stroke is one undo step.
+   */
+  const update = useCallback((next: Pattern, options: UpdateOptions) => {
+    try {
+      if (options.check === 'document') checkPattern(next)
+      else if (options.check === 'settings') checkPatternSettings(next)
+    } catch (error) {
+      setMessage(t('msg.changeRejected', { reason: reason(error, t('msg.invalidProject')) }))
+      return false
+    }
+    const before = snapshot()
+    const after: ProjectDocument = { pattern: next, construction: options.construction ?? before.construction }
+    const stroke = strokeRef.current
+    // Only extend a stroke whose step is still the newest one; an undo in between ends it.
+    if (options.stroke === 'continue' && stroke && historyRef.current.past.at(-1) === stroke.entry) {
+      const entry = entryFor(stroke.base, after)
+      setHistory(amend(historyRef.current, entry))
+      strokeRef.current = entry && { base: stroke.base, entry }
+    } else {
+      const entry = entryFor(before, after)
+      if (!entry) return true
+      setHistory(record(historyRef.current, entry))
+      strokeRef.current = options.stroke ? { base: before, entry } : null
+    }
+    show(after)
+    return true
+  }, [setHistory, show, snapshot])
 
-  const redo = useCallback(() => {
-    if (!future.length) return
-    const current = snapshot()
-    setPast(next => [...next, current])
-    setFuture(future.slice(0, -1))
-    restore(future[future.length - 1])
-  }, [future, restore, snapshot])
+  const step = useCallback((move: typeof undoStep) => {
+    strokeRef.current = null
+    let result
+    try {
+      result = move(historyRef.current, snapshot())
+    } catch {
+      // The history no longer fits the pattern. Keep the pattern and drop the history rather than apply it wrongly.
+      setHistory(EMPTY_HISTORY)
+      setMessage(t('msg.historyDropped'))
+      return
+    }
+    if (!result) return
+    setHistory(result.history)
+    show(result.document)
+    setWidth(result.document.pattern.width)
+    setHeight(result.document.pattern.height)
+  }, [setHistory, show, snapshot])
+
+  const undo = useCallback(() => step(undoStep), [step])
+  const redo = useCallback(() => step(redoStep), [step])
 
   useEffect(() => {
     if (recoveryBlocked) return
@@ -154,7 +176,7 @@ export function useEditor(platform: Platform) {
 
   /** Replace the whole document. New and converted patterns start from default construction settings. */
   const replace = useCallback((next: Pattern, nextConstruction: ConstructionSettings = { ...DEFAULT_CONSTRUCTION }) => {
-    if (!update(next, true, nextConstruction)) return false
+    if (!update(next, { check: 'document', construction: nextConstruction })) return false
     setSelected(next.palette[0].id)
     setWidth(next.width)
     setHeight(next.height)
@@ -268,44 +290,44 @@ export function useEditor(platform: Platform) {
 
   const rename = useCallback((name: string) => {
     const current = patternRef.current
-    update({ ...current, name: name.trim() ? name : t('app.defaultPatternName') })
+    update({ ...current, name: name.trim() ? name : t('app.defaultPatternName') }, { check: 'settings' })
   }, [update])
 
   const addColor = useCallback(() => {
     const current = patternRef.current
     const id = nextColorId(current.palette.map(color => color.id))
     const name = t('app.newColorName', { number: current.palette.length + 1 })
-    if (update({ ...current, palette: [...current.palette, { id, name, hex: '#865cf5' }] })) setSelected(id)
+    if (update({ ...current, palette: [...current.palette, { id, name, hex: '#865cf5' }] }, { check: 'settings' })) setSelected(id)
   }, [update])
 
   const editColor = useCallback((id: string, change: { hex?: string; name?: string }) => {
     const current = patternRef.current
     const patch = change.name !== undefined && !change.name.trim() ? { ...change, name: t('app.defaultColorName') } : change
-    update({ ...current, palette: current.palette.map(color => color.id === id ? { ...color, ...patch } : color) })
+    update({ ...current, palette: current.palette.map(color => color.id === id ? { ...color, ...patch } : color) }, { check: 'settings' })
   }, [update])
 
   const setStartingDirection = useCallback((startingDirection: Pattern['startingDirection']) => {
-    update({ ...patternRef.current, startingDirection })
+    update({ ...patternRef.current, startingDirection }, { check: 'settings' })
   }, [update])
 
   const setConstruction = useCallback((change: Partial<ConstructionSettings>) => {
     try {
       const next = parseConstruction({ ...constructionRef.current, ...change })
-      update(patternRef.current, true, next, true)
+      update(patternRef.current, { check: 'none', construction: next })
     } catch (error) {
       setMessage(t('msg.changeRejected', { reason: reason(error) }))
     }
   }, [update])
 
   /**
-   * Replace the cell array; `history` is false for the later samples of one stroke.
+   * Replace the cell array; `newStroke` is false for the later samples of one stroke.
    * Painting only rearranges palette IDs the pattern already uses, so it cannot
-   * break a project limit and skips the full-project check that other edits get.
+   * break a project limit and needs no check.
    */
-  const applyCells = useCallback((cells: string[], history: boolean) => {
+  const applyCells = useCallback((cells: string[], newStroke: boolean) => {
     const current = patternRef.current
     if (cells.length !== current.cells.length) return false
-    return update({ ...current, cells }, history, undefined, true)
+    return update({ ...current, cells }, { check: 'none', stroke: newStroke ? 'start' : 'continue' })
   }, [update])
 
   const replaceRecovery = useCallback(async () => {
@@ -319,7 +341,7 @@ export function useEditor(platform: Platform) {
   return {
     pattern, patternRef, construction, selected, tool, zoom, showGrid, cursor, message, width, height, colors, algorithm,
     dithering, source, showInstructions, dirty, recoveryBlocked,
-    canUndo: past.length > 0, canRedo: future.length > 0,
+    canUndo: history.past.length > 0, canRedo: history.future.length > 0,
     setSelected, setTool, setShowGrid, setCursor, setWidth, setHeight, setColors, setAlgorithm, setDithering,
     setShowInstructions, zoomBy, undo, redo, save, exportSvgFile, exportCsvFile, exportPngFile, print,
     createNew, openProject, importImage, convert, rename, addColor, editColor, setStartingDirection, setConstruction,

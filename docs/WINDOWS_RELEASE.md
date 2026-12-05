@@ -2,12 +2,14 @@
 
 ## Current status
 
-As of the Windows CI run of 4 December 2026, 23:44 UTC:
+As of the Windows CI run of 5 December 2026, 01:26 UTC (commit `9e539d3`):
 
 - **Passed on the Windows runner:** Rust format, lint and unit tests; installer and portable ZIP build; silent install; executable, uninstaller and Start menu shortcut present; **the installed application starts**, shows a window titled "KnotCanvas", stays running and initialises WebView2 in the user profile.
-- **Failed:** the in-app editor check. It used `tauri-driver` with `msedgedriver`, which could not attach to the application's WebView2 (`DevToolsActivePort file doesn't exist`) in two runs, although the application itself was running. That harness has been replaced on Windows by a direct DevTools-protocol connection.
-- **Not yet confirmed on Windows:** that the editor renders and responds inside the window, the native save command, portable mode, and silent uninstall. The replacement check has been verified against a browser but has not yet run on Windows.
+- **Failed:** the in-app editor check. Two harnesses that attach through WebView2's remote-debugging port have now failed on the runner: `tauri-driver` with `msedgedriver` (`DevToolsActivePort file doesn't exist`, two runs) and a direct DevTools-protocol connection (the port never opened, one run). In each case the application itself was running. The cause is not known. The check has been rewritten to use Windows UI Automation, which needs no debugging port and starts the application the way a user does.
+- **Not yet confirmed on Windows:** that the editor renders and responds inside the window, the native save dialog, recovery after a restart, portable mode, and silent uninstall. The UI Automation check has not yet run on Windows.
 - **Passed on Linux:** the editor checks against a Linux build, in normal and portable mode.
+
+The installer and portable ZIP from that run can be downloaded (see [How to get a build](#how-to-get-a-build)). They are the files the checks above ran against, but nobody has yet seen the editor work inside them on Windows.
 
 The release workflow will not publish while the smoke test fails. When a run fails, the `smoke-diagnostics` artifact holds screenshots and process lists from the runner.
 
@@ -57,11 +59,11 @@ Two different keys exist and must not be confused:
 
 1. Silent install; the executable, uninstaller and Start menu shortcut exist.
 2. Plain launch: the process stays running and WebView2 data appears in the user profile.
-3. Editor check over the DevTools protocol (the app is started with WebView2 remote debugging on a local port, for the test only): the canvas renders, the desktop platform layer is active, adding a colour updates the UI, the native save command is reachable and rejects invalid input, recovery is written.
+3. Editor check through Windows UI Automation (`scripts/ui-check-windows.ps1`), the interface screen readers use; the application is started normally and nothing is injected into it: the canvas is present, the desktop platform layer is active, pressing **+ Add** updates the status bar and marks the project unsaved, **Save project** opens a native Windows dialog and closing that dialog saves nothing, and after the application is stopped and started again the added colour is still there.
 4. Silent uninstall; the executable is gone.
 5. Portable ZIP: the same launch and editor checks; data appears in `KnotCanvasData` and nothing appears in the user profile.
 
-What it does not cover: native Save and Open dialogs, the unsaved-changes prompt on close, printing, the WebView2 bootstrapper (runners already have WebView2), Windows 10, SmartScreen, and the two start-up error messages.
+What it does not cover: writing a file through the Save dialog, the Open dialog, drawing on the canvas, the unsaved-changes prompt on close, printing, the WebView2 bootstrapper (runners already have WebView2), Windows 10, SmartScreen, and the two start-up error messages.
 
 ## Manual checklist
 

@@ -111,6 +111,7 @@ export const en = {
   'msg.recoveryDesktop': 'Recovery is stored locally on this PC.',
   'msg.recoveryWriteFailed': 'Local recovery could not be saved. Save a project file to protect your work.',
   'msg.changeRejected': 'Change not applied: {reason}',
+  'msg.historyDropped': 'Undo history could not be applied and was cleared. The pattern is unchanged.',
   'msg.invalidProject': 'Invalid project',
   'msg.unknownError': 'Unknown error',
   'msg.savedBrowser': 'Project downloaded. Keep the file to reopen it later.',

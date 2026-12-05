@@ -71,7 +71,7 @@ Assert (-not $app.HasExited) 'the installed application stays running after laun
 Assert (Test-Path (Join-Path $profileData 'EBWebView')) 'the installed application initialised WebView2 in the user profile'
 Stop-KnotCanvas
 
-node scripts/smoke-test.mjs --app $installed --driver cdp
+powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ui-check-windows.ps1') -App $installed
 if ($LASTEXITCODE -ne 0) { Save-Diagnostics 'installed-editor-failure' }
 Assert ($LASTEXITCODE -eq 0) 'the installed application passed the editor check'
 Stop-KnotCanvas
@@ -100,7 +100,7 @@ Assert (-not $app.HasExited) 'the portable application stays running after launc
 Assert (Test-Path (Join-Path $dataDir 'EBWebView')) 'the portable application initialised WebView2 in KnotCanvasData'
 Stop-KnotCanvas
 
-node scripts/smoke-test.mjs --app $portable --driver cdp --expect-data-dir $dataDir
+powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ui-check-windows.ps1') -App $portable -ExpectDataDir $dataDir
 if ($LASTEXITCODE -ne 0) { Save-Diagnostics 'portable-editor-failure' }
 Assert ($LASTEXITCODE -eq 0) 'the portable application passed the editor check'
 Stop-KnotCanvas
