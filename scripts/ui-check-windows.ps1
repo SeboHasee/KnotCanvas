@@ -117,7 +117,7 @@ function Find-Dialog {
 }
 
 function Find-In($Element, $Conditions) {
-  $all = New-Object System.Windows.Automation.AndCondition(,[System.Windows.Automation.Condition[]]$Conditions)
+  $all = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]$Conditions)
   return $Element.FindFirst($Descendants, $all)
 }
 
@@ -127,12 +127,20 @@ function Property($Property, $Value) {
 
 # Answer the native OK/Cancel confirmation with the named button.
 function Answer-Confirmation($Button) {
-  $dialog = Wait-For 'the confirmation dialog' { Find-Dialog } 20
+  $message = 'Replace the current pattern? Export your project first if you need to keep it. You can also undo this change in this session.'
+  $dialog = Wait-For 'the confirmation dialog' {
+    if (Find-Named $message) { return $script:window }
+    $candidate = Find-Dialog
+    if ($candidate -and $candidate.FindFirst($Descendants, (Property $Automation::NameProperty $message))) { return $candidate }
+  } 20
   $target = Wait-For "the $Button button of the confirmation" {
-    Find-In $dialog @((Property $Automation::NameProperty $Button), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button)))
+    $dialog.FindFirst($Descendants, (Property $Automation::NameProperty $Button))
   } 10
   $target.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-  Wait-For 'the confirmation to close' { -not (Find-Dialog) } 15 | Out-Null
+  Wait-For 'the confirmation to close' {
+    $candidate = Find-Dialog
+    -not ((Find-Named $message) -or ($candidate -and $candidate.FindFirst($Descendants, (Property $Automation::NameProperty $message))))
+  } 15 | Out-Null
 }
 
 # Type a full path into the native Open dialog and confirm it.
@@ -142,7 +150,9 @@ function Choose-File($Path) {
     Find-In $dialog @((Property $Automation::AutomationIdProperty '1148'), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit)))
   } 15
   $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
-  $open = Find-In $dialog @((Property $Automation::AutomationIdProperty '1'), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button)))
+  $open = Wait-For 'the Open button' {
+    Find-In $dialog @((Property $Automation::AutomationIdProperty '1'), (Property $Automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button)))
+  } 15
   $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
   Wait-For 'the open dialog to close' { -not (Find-Dialog) } 15 | Out-Null
 }

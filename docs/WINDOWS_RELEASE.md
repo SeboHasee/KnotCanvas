@@ -6,6 +6,8 @@ The [Windows CI run of 5 December 2026](https://github.com/SeboHasee/KnotCanvas/
 
 A user then found on Windows that **New blank pattern**, **Convert to pattern** and **Open project** did nothing, and that the close prompt did not stop the window closing. The smoke test had not pressed any of them. The cause was a missing dialog permission; it is described in [DEBUGGING.md](DEBUGGING.md#findings-image-import-and-new-blank-pattern-did-nothing-on-windows-010-ci-builds). The fix also extends the smoke test to answer the native confirmation, choose and convert an image, and check the log file. Its result on the Windows runner is shown by the CI run of the fixing commit; the close prompt is still checked manually only.
 
+The [next Windows run](https://github.com/SeboHasee/KnotCanvas/actions/runs/47518066130) built and launched the installer and showed the replacement confirmation, but its UI Automation test timed out locating the Cancel button despite the button appearing in the application's accessibility tree. The confirmation lookup has since been adjusted; the new test and the image conversion and portable checks remain to be verified on Windows.
+
 This is not a published release.
 
 The release workflow will not publish while the smoke test fails. When a run fails, the `smoke-diagnostics` artifact holds screenshots, process lists and the application log from the runner.
