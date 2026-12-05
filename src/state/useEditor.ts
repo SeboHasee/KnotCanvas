@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { buildChart } from '../engine/chart'
 import { createPattern } from '../engine/pattern'
 import type { Pattern } from '../engine/pattern'
 import type { ConversionOptions } from '../engine/conversion'
@@ -16,13 +17,32 @@ import { t } from '../i18n'
 import { log, logText } from '../logging/logger'
 import type { Platform, SaveRequest } from '../platform'
 import { createSource, useImagePreview } from './useImagePreview'
-import type { PreviewSettings, SourceImage } from './useImagePreview'
+import type { Preview, PreviewSettings, SourceImage } from './useImagePreview'
 
 const RECOVERY_KEY = 'knotcanvas-recovery-v1'
 // Construction settings are recovered beside the version 1 pattern so older recovery data stays readable.
 const RECOVERY_CONSTRUCTION_KEY = 'knotcanvas-recovery-construction-v1'
+// Which knot rows the maker has ticked off. Kept apart from the pattern so editing cells does not disturb it.
+const PROGRESS_KEY = 'knotcanvas-progress-v1'
 
 export type Tool = 'pencil' | 'fill' | 'eyedropper'
+/** How knots are identified on the chart: by colour, by colour and code, or by code alone. */
+export type ChartMode = 'color' | 'colorCodes' | 'codes'
+/** `fit` shows the whole pattern; `manual` uses the zoom percentage. */
+export type ZoomMode = 'fit' | 'manual'
+type Progress = { patternId: string; signature: string; done: number[] }
+/**
+ * An image adjustment in progress. While it lasts the pattern follows the image
+ * settings, and everything it changes is one undo step back to `base`.
+ */
+type Session = {
+  base: ProjectDocument
+  baseDirty: boolean
+  /** The undo step of this session so far. */
+  entry: HistoryEntry | null
+  /** True until the first conversion of a newly chosen image, which names the pattern after it. */
+  fresh: boolean
+}
 export type { SourceImage }
 
 /** Knots across for a newly chosen image; enough to recognise a picture, small enough to knot. */
@@ -34,15 +54,45 @@ const DEFAULT_KNOT_WIDTH = 48
  * cells, for edits that keep them. `none`: edits that cannot break a limit.
  */
 type Check = 'document' | 'settings' | 'none'
-type UpdateOptions = { check: Check; construction?: ConstructionSettings; stroke?: 'start' | 'continue' }
+type UpdateOptions = {
+  check: Check
+  construction?: ConstructionSettings
+  stroke?: 'start' | 'continue'
+  /** True for a change of name or orientation, which an image adjustment in progress keeps and carries on from. */
+  keepsAdjustment?: boolean
+}
 
 function colorsAllowed(colors: number): boolean {
   return Number.isSafeInteger(colors) && colors >= 2 && colors <= 256
 }
 
-/** True when every cell has the same color, so replacing the pattern loses no drawing. */
-function isBlank(pattern: Pattern): boolean {
-  return pattern.cells.every(cell => cell === pattern.cells[0])
+/**
+ * True for an untouched new pattern: nothing drawn, and no name, palette or
+ * construction setting changed. Only such a project is replaced without asking.
+ */
+function isPristine({ pattern, construction }: ProjectDocument): boolean {
+  return pattern.cells.every(cell => cell === pattern.cells[0]) &&
+    pattern.palette.length === 1 && pattern.palette[0].hex.toUpperCase() === '#FFFFFF' && pattern.palette[0].name === 'White' &&
+    pattern.name === t('app.defaultPatternName') && pattern.startingDirection === 'forward' &&
+    construction.baseStringAxis === DEFAULT_CONSTRUCTION.baseStringAxis && construction.buildFrom === DEFAULT_CONSTRUCTION.buildFrom &&
+    construction.knotAspectRatio === null && construction.technique === null
+}
+
+function readProgress(platform: Platform): Progress | null {
+  try {
+    const saved = platform.storage.get(PROGRESS_KEY)
+    const value: unknown = saved ? JSON.parse(saved) : null
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const { patternId, signature, done } = value as Record<string, unknown>
+      if (typeof patternId === 'string' && typeof signature === 'string' && Array.isArray(done) &&
+          done.length <= MAX_AXIS && done.every(row => Number.isSafeInteger(row) && row >= 0 && row < MAX_AXIS)) {
+        return { patternId, signature, done: done as number[] }
+      }
+    }
+  } catch (error) {
+    log.warn('row progress unreadable', error)
+  }
+  return null
 }
 
 function reason(error: unknown, fallback = t('msg.unknownError')): string {
@@ -82,7 +132,16 @@ export function useEditor(platform: Platform) {
   const [selected, setSelected] = useState(pattern.palette[0].id)
   const [tool, setTool] = useState<Tool>('pencil')
   const [zoom, setZoom] = useState(100)
+  const [zoomMode, setZoomMode] = useState<ZoomMode>('manual')
+  // The percentage at which the whole pattern fits, reported by the canvas.
+  const fitPercentRef = useRef(100)
   const [showGrid, setShowGrid] = useState(true)
+  const [showNumbers, setShowNumbers] = useState(true)
+  const [chartMode, setChartMode] = useState<ChartMode>('color')
+  // The knot row being followed, from zero, or null when the guide is not in use.
+  const [followRow, setFollowRowState] = useState<number | null>(null)
+  const [progress, setProgress] = useState<Progress | null>(() => readProgress(platform))
+  const [printOpen, setPrintOpen] = useState(false)
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
   const [message, setMessage] = useState(initial.recoveryBlocked
     ? t('msg.recoveryUnreadable')
@@ -97,12 +156,14 @@ export function useEditor(platform: Platform) {
   const [knots, setKnots] = useState({ width: DEFAULT_KNOT_WIDTH, height: DEFAULT_KNOT_WIDTH })
   const [lockAspect, setLockAspectState] = useState(true)
   const [fit, setFit] = useState<FitMode>('fill')
-  // The preview settings last applied to the pattern, and the pattern that produced.
-  const [appliedKey, setAppliedKey] = useState<string | null>(null)
+  const sessionRef = useRef<Session | null>(null)
+  const [adjusting, setAdjusting] = useState(false)
+  // The conversion last taken into the pattern, and the pattern as the adjustment last left it.
+  const adoptedRef = useRef<Preview | null>(null)
   const convertedRef = useRef<Pattern | null>(null)
+  const convertedLogRef = useRef<SourceImage | null>(null)
   const knotsRef = useRef(knots)
   const [busy, setBusy] = useState(false)
-  const [showInstructions, setShowInstructions] = useState(false)
   const [dirty, setDirty] = useState(false)
   const dirtyRef = useRef(dirty)
 
@@ -117,11 +178,10 @@ export function useEditor(platform: Platform) {
       : null
   ), [algorithm, colors, dithering, fit, knots, knotsAllowed, lockAspect])
   const imagePreview = useImagePreview(source, previewSettings)
-  // The preview takes over the canvas while its settings differ from what the pattern was converted with.
-  // It stays while a value is being typed, and gives way to the pattern once the two match again.
-  const settingsApplied = imagePreview.key !== null && imagePreview.key === appliedKey
-  const shown = imagePreview.preview && !settingsApplied && imagePreview.preview.key !== appliedKey ? imagePreview.preview : null
-  const previewing = shown !== null
+  const previewRef = useRef(imagePreview)
+  useEffect(() => { previewRef.current = imagePreview }, [imagePreview])
+  // One chart for the canvas, the working guide and the printed pages.
+  const chart = useMemo(() => buildChart(pattern, construction), [construction, pattern])
 
   const snapshot = useCallback((): ProjectDocument => (
     { pattern: patternRef.current, construction: constructionRef.current }
@@ -138,6 +198,30 @@ export function useEditor(platform: Platform) {
     setPattern(target.pattern)
     setConstructionState(target.construction)
     setDirty(true)
+  }, [])
+
+  /** Make `after` the document as part of the image adjustment in progress, keeping the whole adjustment one undo step. */
+  const commitSession = useCallback((after: ProjectDocument) => {
+    const session = sessionRef.current
+    if (!session) return
+    const entry = entryFor(session.base, after)
+    const history = historyRef.current
+    if (session.entry && history.past.at(-1) === session.entry) setHistory(amend(history, entry))
+    else if (entry) setHistory(record(history, entry))
+    session.entry = entry
+    strokeRef.current = null
+    convertedRef.current = after.pattern
+    show(after)
+  }, [setHistory, show])
+
+  /** Stop following the image settings. The pattern stays as it is. */
+  const endSession = useCallback((why: 'finished' | 'edited' | 'history') => {
+    if (!sessionRef.current) return
+    sessionRef.current = null
+    setAdjusting(false)
+    const current = patternRef.current
+    log.info('image adjustment ended', { why, width: current.width, height: current.height, colors: current.palette.length })
+    setMessage(t(why === 'finished' ? 'msg.adjustFinished' : why === 'edited' ? 'msg.adjustEndedByEdit' : 'msg.adjustEndedByUndo'))
   }, [])
 
   /**
@@ -157,6 +241,11 @@ export function useEditor(platform: Platform) {
     }
     const before = snapshot()
     const after: ProjectDocument = { pattern: next, construction: options.construction ?? before.construction }
+    if (sessionRef.current) {
+      if (options.keepsAdjustment) { commitSession(after); return true }
+      // Any other edit ends the adjustment, so a conversion still on its way cannot overwrite it.
+      endSession('edited')
+    }
     const stroke = strokeRef.current
     // Only extend a stroke whose step is still the newest one; an undo in between ends it.
     if (options.stroke === 'continue' && stroke && historyRef.current.past.at(-1) === stroke.entry) {
@@ -171,9 +260,10 @@ export function useEditor(platform: Platform) {
     }
     show(after)
     return true
-  }, [setHistory, show, snapshot])
+  }, [commitSession, endSession, setHistory, show, snapshot])
 
   const step = useCallback((move: typeof undoStep) => {
+    endSession('history')
     strokeRef.current = null
     let result
     try {
@@ -190,11 +280,10 @@ export function useEditor(platform: Platform) {
     show(result.document)
     setWidth(result.document.pattern.width)
     setHeight(result.document.pattern.height)
-  }, [setHistory, show, snapshot])
+  }, [endSession, setHistory, show, snapshot])
 
-  // While a preview covers the canvas a step through the history would change a pattern that cannot be seen.
-  const undo = useCallback(() => { if (!previewing) step(undoStep) }, [previewing, step])
-  const redo = useCallback(() => { if (!previewing) step(redoStep) }, [previewing, step])
+  const undo = useCallback(() => step(undoStep), [step])
+  const redo = useCallback(() => step(redoStep), [step])
 
   useEffect(() => {
     if (recoveryBlocked) return
@@ -228,8 +317,81 @@ export function useEditor(platform: Platform) {
     return true
   }, [update])
 
+  /**
+   * Take a finished conversion into the pattern. Only the newest conversion is
+   * ever delivered here, and only while the adjustment lasts.
+   */
+  const adopt = useCallback((made: Preview) => {
+    const session = sessionRef.current
+    if (!session || adoptedRef.current === made) return
+    const current = snapshot()
+    // A newly chosen image names the pattern and starts from default construction settings; later conversions keep both.
+    const after: ProjectDocument = session.fresh
+      ? { pattern: made.pattern, construction: { ...DEFAULT_CONSTRUCTION } }
+      : {
+        pattern: { ...made.pattern, id: current.pattern.id, name: current.pattern.name, startingDirection: current.pattern.startingDirection },
+        construction: current.construction,
+      }
+    try {
+      checkPattern(after.pattern)
+    } catch (error) {
+      log.warn('conversion rejected', error)
+      setMessage(t('msg.changeRejected', { reason: reason(error, t('msg.invalidProject')) }))
+      return
+    }
+    adoptedRef.current = made
+    session.fresh = false
+    commitSession(after)
+    setWidth(after.pattern.width)
+    setHeight(after.pattern.height)
+    if (convertedLogRef.current !== made.source) {
+      convertedLogRef.current = made.source
+      log.info('image converted', {
+        width: after.pattern.width, height: after.pattern.height, colors: after.pattern.palette.length, ms: made.ms, mode: made.mode,
+      })
+    }
+  }, [commitSession, snapshot])
+
+  useEffect(() => {
+    if (adjusting && imagePreview.preview) adopt(imagePreview.preview)
+  }, [adjusting, adopt, imagePreview.preview])
+
+  /**
+   * Make sure the pattern is what the image settings ask for before it is saved,
+   * exported or printed. Waits for a conversion in progress. When the settings
+   * cannot be converted, asks whether to use the last valid pattern instead.
+   * Resolves false when nothing should be written.
+   */
+  const ready = useCallback(async (action: string) => {
+    for (let attempt = 0; attempt < 40 && sessionRef.current; attempt++) {
+      const preview = previewRef.current
+      const failed = preview.key === null || (preview.error !== null && !preview.pending)
+      if (failed) {
+        try {
+          const useLast = await platform.confirm(t(preview.key === null ? 'confirm.useLastValid' : 'confirm.useLastConverted'))
+          log.info(`${action}: last valid pattern ${useLast ? 'accepted' : 'declined'}`)
+          if (!useLast) setMessage(t('msg.nothingWritten'))
+          return useLast
+        } catch (error) {
+          log.error(`${action}: confirmation dialog failed`, error)
+          setMessage(t('msg.confirmFailed', { reason: reason(error) }))
+          return false
+        }
+      }
+      if (preview.preview?.key === preview.key) { adopt(preview.preview); return true }
+      setMessage(t('msg.waitingForConversion'))
+      const made = await preview.current()
+      if (made) { adopt(made); return true }
+      // The settings changed while waiting; look again once the editor has caught up.
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    if (sessionRef.current) { setMessage(t('msg.nothingWritten')); return false }
+    return true
+  }, [adopt, platform])
+
   const save = useCallback(async () => {
     try {
+      if (!await ready('save')) return
       const current = snapshot()
       const bytes = await encodeProjectFile(current, __APP_VERSION__)
       const result = await platform.saveFile({
@@ -247,17 +409,18 @@ export function useEditor(platform: Platform) {
       log.error('save failed', error)
       setMessage(t('msg.saveFailed', { reason: reason(error) }))
     }
-  }, [platform, snapshot])
+  }, [platform, ready, snapshot])
 
   const exportFile = useCallback(async (build: () => SaveRequest | Promise<SaveRequest>) => {
     try {
+      if (!await ready('export')) return
       const result = await platform.saveFile(await build())
       if (result === 'saved' && platform.kind === 'desktop') setMessage(t('msg.exported'))
     } catch (error) {
       log.error('export failed', error)
       setMessage(t('msg.exportFailed', { reason: reason(error) }))
     }
-  }, [platform])
+  }, [platform, ready])
 
   const exportSvgFile = useCallback(() => exportFile(() => ({
     suggestedName: 'pattern.svg', data: exportSvg(patternRef.current), mimeType: 'image/svg+xml',
@@ -275,9 +438,17 @@ export function useEditor(platform: Platform) {
     return { suggestedName: 'pattern.png', data: blob, mimeType: 'image/png', filterName: t('file.pngFilter'), extensions: ['png'] }
   }), [exportFile])
 
+  /** Open the print preview, which lays out exactly what will be printed. */
+  const openPrintPreview = useCallback(async () => {
+    if (await ready('print')) setPrintOpen(true)
+  }, [ready])
+
+  const closePrintPreview = useCallback(() => setPrintOpen(false), [])
+
+  /** Print the pages the preview shows. */
   const print = useCallback(() => {
-    setShowInstructions(true)
-    setTimeout(() => platform.print(), 100)
+    log.info('print requested')
+    platform.print()
   }, [platform])
 
   /** Ask before the document is replaced. A dialog that cannot be shown counts as Cancel and is reported. */
@@ -336,7 +507,7 @@ export function useEditor(platform: Platform) {
     setMessage(t('msg.imageLoading', { name: file.name }))
     const url = URL.createObjectURL(file.blob)
     const image = new Image()
-    image.onload = () => {
+    image.onload = async () => {
       URL.revokeObjectURL(url)
       if (!image.naturalWidth || !image.naturalHeight) {
         log.warn('image has no size')
@@ -344,12 +515,24 @@ export function useEditor(platform: Platform) {
         return
       }
       try {
+        const prepared = createSource(image, file.name)
+        // Asked once, here, and not again while the settings are adjusted. An untouched new pattern is replaced without asking.
+        if (!sessionRef.current) {
+          const before = snapshot()
+          if (!isPristine(before) && !await confirmReplacement('import image')) { setMessage(t('msg.imageNotUsed')); return }
+          sessionRef.current = { base: before, baseDirty: dirtyRef.current, entry: null, fresh: true }
+        } else {
+          sessionRef.current.fresh = true
+        }
+        adoptedRef.current = null
         // Start from the image's proportions at the resolution last used.
         const size = resolutionFor(image.naturalWidth, image.naturalHeight, { width: knotsRef.current.width >= 1 ? knotsRef.current.width : DEFAULT_KNOT_WIDTH })
-        setSource(createSource(image, file.name))
+        setSource(prepared)
         setKnots(size)
         setLockAspectState(true)
-        setAppliedKey(null)
+        setAdjusting(true)
+        // Show the whole pattern, so a change of resolution changes the detail and not the size on screen.
+        setZoomMode('fit')
         log.info('image loaded', { width: image.naturalWidth, height: image.naturalHeight, pattern: size })
         setMessage(t('msg.imageReady', { name: file.name, width: size.width, height: size.height }))
       } catch (error) {
@@ -363,12 +546,51 @@ export function useEditor(platform: Platform) {
       setMessage(t('msg.imageUndecodable'))
     }
     image.src = url
-  }, [platform])
+  }, [confirmReplacement, platform, snapshot])
 
+  /** Forget the image. The pattern stays as it is. */
   const clearImage = useCallback(() => {
+    endSession('finished')
     setSource(null)
-    setAppliedKey(null)
-  }, [])
+  }, [endSession])
+
+  /** Stop following the image settings and keep the pattern exactly as shown. Waits for a conversion in progress. */
+  const finishAdjusting = useCallback(async () => {
+    if (!sessionRef.current || busy) return
+    setBusy(true)
+    try {
+      if (await ready('finish adjusting')) endSession('finished')
+    } finally {
+      setBusy(false)
+    }
+  }, [busy, endSession, ready])
+
+  /** Put back the project as it was before the image was chosen, including its construction settings. */
+  const cancelAdjusting = useCallback(() => {
+    const session = sessionRef.current
+    if (!session) return
+    if (session.entry && historyRef.current.past.at(-1) === session.entry) setHistory(amend(historyRef.current, null))
+    sessionRef.current = null
+    strokeRef.current = null
+    setAdjusting(false)
+    setSource(null)
+    show(session.base)
+    setDirty(session.baseDirty)
+    setWidth(session.base.pattern.width)
+    setHeight(session.base.pattern.height)
+    log.info('image adjustment cancelled')
+    setMessage(t('msg.adjustCancelled'))
+  }, [setHistory, show])
+
+  /** Follow the image settings again. Asks first when the pattern was changed by hand since the adjustment ended. */
+  const resumeAdjusting = useCallback(async () => {
+    if (!source || sessionRef.current) return
+    if (patternRef.current !== convertedRef.current && !await confirmReplacement('adjust image')) return
+    sessionRef.current = { base: snapshot(), baseDirty: dirtyRef.current, entry: null, fresh: false }
+    adoptedRef.current = null
+    setAdjusting(true)
+    setMessage(t('msg.adjustResumed'))
+  }, [confirmReplacement, snapshot, source])
 
   /** Set one side of the knot resolution. With the proportions kept, the other side follows the image. */
   const setKnotSide = useCallback((side: 'width' | 'height', value: number) => {
@@ -384,38 +606,6 @@ export function useEditor(platform: Platform) {
     setLockAspectState(lock)
     if (lock && source) setKnots(current => resolutionFor(source.image.naturalWidth, source.image.naturalHeight, { width: current.width }))
   }, [source])
-
-  /** Put the previewed conversion into the pattern as one undo step. */
-  const convert = useCallback(async () => {
-    if (!source || busy) return
-    if (!previewSettings) { setMessage(t('msg.conversionLimits')); return }
-    // Nothing is lost when the pattern is blank or is still the last conversion, so those are replaced without asking.
-    const current = patternRef.current
-    if (current !== convertedRef.current && !isBlank(current) && !await confirmReplacement('convert image')) return
-    setBusy(true)
-    try {
-      const ready = await imagePreview.current()
-      if (!ready) {
-        // A changed setting simply restarts the preview; a failed conversion is worth saying.
-        if (imagePreview.error) setMessage(t('msg.conversionFailed', { reason: imagePreview.error }))
-        return
-      }
-      if (replace(ready.pattern)) {
-        convertedRef.current = ready.pattern
-        setAppliedKey(ready.key)
-        log.info('image converted', {
-          width: ready.pattern.width, height: ready.pattern.height, colors: ready.pattern.palette.length,
-          algorithm, dithering, fit: previewSettings.fit, ms: ready.ms, mode: ready.mode,
-        })
-        setMessage(t('msg.converted', { colors: ready.pattern.palette.length }))
-      }
-    } catch (error) {
-      log.error('conversion failed', error)
-      setMessage(t('msg.conversionFailed', { reason: reason(error) }))
-    } finally {
-      setBusy(false)
-    }
-  }, [algorithm, busy, confirmReplacement, dithering, imagePreview, previewSettings, replace, source])
 
   const saveDebugLog = useCallback(async () => {
     log.info('debug log saved by the user', { platform: platform.kind, version: __APP_VERSION__, userAgent: navigator.userAgent })
@@ -441,7 +631,7 @@ export function useEditor(platform: Platform) {
 
   const rename = useCallback((name: string) => {
     const current = patternRef.current
-    update({ ...current, name: name.trim() ? name : t('app.defaultPatternName') }, { check: 'settings' })
+    update({ ...current, name: name.trim() ? name : t('app.defaultPatternName') }, { check: 'settings', keepsAdjustment: true })
   }, [update])
 
   const addColor = useCallback(() => {
@@ -458,13 +648,13 @@ export function useEditor(platform: Platform) {
   }, [update])
 
   const setStartingDirection = useCallback((startingDirection: Pattern['startingDirection']) => {
-    update({ ...patternRef.current, startingDirection }, { check: 'settings' })
+    update({ ...patternRef.current, startingDirection }, { check: 'settings', keepsAdjustment: true })
   }, [update])
 
   const setConstruction = useCallback((change: Partial<ConstructionSettings>) => {
     try {
       const next = parseConstruction({ ...constructionRef.current, ...change })
-      update(patternRef.current, { check: 'none', construction: next })
+      update(patternRef.current, { check: 'none', construction: next, keepsAdjustment: true })
     } catch (error) {
       setMessage(t('msg.changeRejected', { reason: reason(error) }))
     }
@@ -490,21 +680,64 @@ export function useEditor(platform: Platform) {
     }
   }, [platform])
 
+  /** Zoom in or out in steps. From the fitted view it continues from the size the pattern has on screen. */
   const zoomBy = useCallback((delta: number) => {
-    setZoom(value => Math.min(400, Math.max(25, value + delta)))
-  }, [])
+    const clamp = (value: number) => Math.min(400, Math.max(25, value))
+    if (zoomMode === 'fit') {
+      setZoom(clamp(Math.round(fitPercentRef.current / 25) * 25 + delta))
+      setZoomMode('manual')
+    } else {
+      setZoom(value => clamp(value + delta))
+    }
+  }, [zoomMode])
+  const zoomFit = useCallback(() => setZoomMode('fit'), [])
+  const zoomActual = useCallback(() => { setZoom(100); setZoomMode('manual') }, [])
+
+  // Ticked rows belong to one pattern in one orientation. They are never carried onto different knots.
+  const progressFits = progress !== null && progress.patternId === pattern.id && progress.signature === chart.signature
+  const rowsDone = useMemo(() => new Set(progressFits ? progress.done : []), [progress, progressFits])
+  useEffect(() => {
+    if (progress && !progressFits && progress.done.length > 0 && progress.patternId === pattern.id) {
+      setProgress(null)
+      setMessage(t('msg.progressCleared'))
+    }
+  }, [pattern.id, progress, progressFits])
+  useEffect(() => {
+    try {
+      platform.storage.set(PROGRESS_KEY, JSON.stringify(progress))
+    } catch (error) {
+      log.warn('row progress could not be stored', error)
+    }
+  }, [platform, progress])
+
+  const setFollowRow = useCallback((row: number | null) => {
+    setFollowRowState(row === null ? null : Math.min(chart.knotRows - 1, Math.max(0, Math.round(row) || 0)))
+  }, [chart.knotRows])
+  const activeRow = followRow !== null && followRow < chart.knotRows ? followRow : null
+
+  const setRowDone = useCallback((row: number, done: boolean) => {
+    const rows = new Set(rowsDone)
+    if (done) rows.add(row)
+    else rows.delete(row)
+    setProgress({ patternId: pattern.id, signature: chart.signature, done: [...rows].sort((a, b) => a - b) })
+  }, [chart.signature, pattern.id, rowsDone])
 
   return {
-    pattern, patternRef, construction, selected, tool, zoom, showGrid, cursor, message, width, height, colors, algorithm,
-    dithering, source, busy, showInstructions, dirty, recoveryBlocked, hasLogFolder: Boolean(platform.openLogFolder),
-    // What the canvas shows: the image preview while there is one, otherwise the pattern.
-    view: shown?.pattern ?? pattern, previewing, previewPending: imagePreview.pending, previewError: imagePreview.error,
-    previewMs: imagePreview.preview?.ms ?? null, knots, knotsAllowed, colorsAllowed: colorsAllowed(colors), lockAspect, fit,
-    setKnotWidth, setKnotHeight, setLockAspect, setFit,
-    canUndo: history.past.length > 0 && !previewing, canRedo: history.future.length > 0 && !previewing,
-    setSelected, setTool, setShowGrid, setCursor, setWidth, setHeight, setColors, setAlgorithm, setDithering,
-    setShowInstructions, zoomBy, undo, redo, save, exportSvgFile, exportCsvFile, exportPngFile, print,
-    createNew, openProject, importImage, clearImage, convert, saveDebugLog, openLogFolder, rename, addColor, editColor, setStartingDirection, setConstruction,
+    pattern, patternRef, construction, chart, selected, tool, zoom, zoomMode, fitPercentRef, showGrid, showNumbers, chartMode, cursor, message,
+    width, height, colors, algorithm, dithering, source, busy, dirty, recoveryBlocked, printOpen,
+    hasLogFolder: Boolean(platform.openLogFolder),
+    // While `adjusting`, the pattern follows the image settings; `conversionPending` means the newest result is still being made.
+    adjusting, conversionPending: adjusting && imagePreview.pending, conversionError: imagePreview.error,
+    conversionMs: imagePreview.preview?.ms ?? null, retryConversion: imagePreview.retry,
+    knots, knotsAllowed, colorsAllowed: colorsAllowed(colors), lockAspect, fit,
+    activeRow, rowsDone,
+    setKnotWidth, setKnotHeight, setLockAspect, setFit, setFollowRow, setRowDone,
+    canUndo: history.past.length > 0, canRedo: history.future.length > 0,
+    setSelected, setTool, setShowGrid, setShowNumbers, setChartMode, setCursor, setWidth, setHeight, setColors, setAlgorithm, setDithering,
+    zoomBy, zoomFit, zoomActual, undo, redo, save, exportSvgFile, exportCsvFile, exportPngFile,
+    openPrintPreview, closePrintPreview, print,
+    createNew, openProject, importImage, clearImage, finishAdjusting, cancelAdjusting, resumeAdjusting,
+    saveDebugLog, openLogFolder, rename, addColor, editColor, setStartingDirection, setConstruction,
     applyCells, replaceRecovery,
   }
 }

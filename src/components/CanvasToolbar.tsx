@@ -1,6 +1,6 @@
 import { t } from '../i18n'
 import type { MessageKey } from '../i18n'
-import type { Editor, Tool } from '../state/useEditor'
+import type { ChartMode, Editor, Tool } from '../state/useEditor'
 
 const TOOLS: { tool: Tool; icon: string; label: MessageKey; title: MessageKey }[] = [
   { tool: 'pencil', icon: '✎', label: 'tool.brush', title: 'tool.brushTitle' },
@@ -9,16 +9,24 @@ const TOOLS: { tool: Tool; icon: string; label: MessageKey; title: MessageKey }[
 ]
 
 export function CanvasToolbar({ editor }: { editor: Editor }) {
-  const { tool, setTool, showGrid, setShowGrid, zoom, zoomBy, previewing } = editor
+  const { tool, setTool, showGrid, setShowGrid, showNumbers, setShowNumbers, chartMode, setChartMode, zoom, zoomMode, zoomBy, zoomFit, zoomActual } = editor
   return <div className="canvas-toolbar">
     <div className="tool-group">
-      {TOOLS.map(item => <button key={item.tool} className={tool === item.tool ? 'active' : ''} onClick={() => setTool(item.tool)} title={t(item.title)} disabled={previewing}>{item.icon} <span>{t(item.label)}</span></button>)}
+      {TOOLS.map(item => <button key={item.tool} className={tool === item.tool ? 'active' : ''} onClick={() => setTool(item.tool)} title={t(item.title)}>{item.icon} <span>{t(item.label)}</span></button>)}
     </div>
     <div className="tool-group">
       <label><input type="checkbox" checked={showGrid} onChange={event => setShowGrid(event.target.checked)} /> {t('tool.grid')}</label>
-      <button onClick={() => zoomBy(-25)} aria-label={t('tool.zoomOut')} disabled={previewing}>−</button>
-      <span>{zoom}%</span>
-      <button onClick={() => zoomBy(25)} aria-label={t('tool.zoomIn')} disabled={previewing}>+</button>
+      <label><input type="checkbox" checked={showNumbers} onChange={event => setShowNumbers(event.target.checked)} /> {t('tool.numbers')}</label>
+      <select className="chart-mode" aria-label={t('tool.chartMode')} title={t('tool.chartMode')} value={chartMode} onChange={event => setChartMode(event.target.value as ChartMode)}>
+        <option value="color">{t('tool.modeColor')}</option>
+        <option value="colorCodes">{t('tool.modeColorCodes')}</option>
+        <option value="codes">{t('tool.modeCodes')}</option>
+      </select>
+      <button onClick={() => zoomBy(-25)} aria-label={t('tool.zoomOut')}>−</button>
+      <span className="zoom-value">{zoomMode === 'fit' ? t('tool.zoomFitted') : `${zoom}%`}</span>
+      <button onClick={() => zoomBy(25)} aria-label={t('tool.zoomIn')}>+</button>
+      <button className={zoomMode === 'fit' ? 'active' : ''} onClick={zoomFit} title={t('tool.fitTitle')}>{t('tool.fit')}</button>
+      <button onClick={zoomActual} title={t('tool.actualTitle')}>{t('tool.actual')}</button>
     </div>
   </div>
 }

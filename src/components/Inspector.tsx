@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { ConstructionSettings } from '../engine/construction'
 import type { FitMode } from '../editor/imageFit'
-import type { Materials, Pattern } from '../engine/pattern'
+import type { Pattern } from '../engine/pattern'
 import { MAX_NAME_LENGTH, MAX_PALETTE, dimensionsAllowed } from '../editor/tools'
 import { t } from '../i18n'
 import type { Editor } from '../state/useEditor'
@@ -83,22 +83,24 @@ function ResolutionControls({ editor }: PanelProps) {
   </>
 }
 
-function previewStatus(editor: Editor): { text: string; warning?: boolean } | null {
+function conversionStatus(editor: Editor): { text: string; warning?: boolean; retry?: boolean } | null {
   if (!editor.colorsAllowed) return { text: t('convert.invalidColors'), warning: true }
   // An unusable resolution is already explained beside its fields.
-  if (!editor.knotsAllowed) return null
-  if (editor.previewError) return { text: t('convert.previewFailed', { reason: editor.previewError }), warning: true }
-  if (editor.previewPending) return { text: t('convert.updating') }
-  if (!editor.previewing) return { text: t('convert.applied') }
-  return { text: t('convert.updated', { ms: editor.previewMs ?? 0 }) }
+  if (!editor.knotsAllowed) return { text: t('convert.keptLastValid'), warning: true }
+  if (editor.conversionPending) return { text: t('convert.updating') }
+  if (editor.conversionError) return { text: t('convert.failed', { reason: editor.conversionError }), warning: true, retry: true }
+  return { text: t('convert.updated', { ms: editor.conversionMs ?? 0 }) }
 }
 
 function ConversionPanel({ editor }: PanelProps) {
-  const { source, busy, colors, setColors, algorithm, setAlgorithm, dithering, setDithering, importImage, clearImage, convert } = editor
+  const {
+    source, adjusting, busy, colors, setColors, algorithm, setAlgorithm, dithering, setDithering,
+    importImage, clearImage, finishAdjusting, cancelAdjusting, resumeAdjusting, retryConversion,
+  } = editor
   const panel = useRef<HTMLDivElement>(null)
   // The image can be chosen from the sidebar; bring its settings into view.
   useEffect(() => { if (source) panel.current?.scrollIntoView({ block: 'nearest' }) }, [source])
-  const status = source && previewStatus(editor)
+  const status = source && adjusting ? conversionStatus(editor) : null
   return <div className="panel" ref={panel}>
     <h3>{t('convert.title')}</h3>
     {source
@@ -109,33 +111,41 @@ function ConversionPanel({ editor }: PanelProps) {
       : <p className="hint">{t('convert.hint')}</p>}
     <div className="button-row">
       <button className="wide" onClick={importImage}>{t(source ? 'convert.chooseOther' : 'convert.choose')}</button>
-      {source && <button onClick={clearImage}>{t('convert.clear')}</button>}
+      {source && !adjusting && <button onClick={clearImage}>{t('convert.clear')}</button>}
     </div>
-    {source && <ResolutionControls editor={editor} />}
-    <div className="fields">
-      <label>{t('convert.colors')} <input type="number" min="2" max="256" value={colors || ''} aria-invalid={!editor.colorsAllowed} onChange={event => setColors(Number(event.target.value))} /></label>
-      <label>{t('convert.palette')} <select value={algorithm} onChange={event => setAlgorithm(event.target.value as typeof algorithm)}>
-        <option value="median-cut">{t('convert.medianCut')}</option>
-        <option value="kmeans">{t('convert.kmeans')}</option>
+    {source && adjusting && <>
+      <ResolutionControls editor={editor} />
+      <div className="fields">
+        <label>{t('convert.colors')} <input type="number" min="2" max="256" value={colors || ''} aria-invalid={!editor.colorsAllowed} onChange={event => setColors(Number(event.target.value))} /></label>
+        <label>{t('convert.palette')} <select value={algorithm} onChange={event => setAlgorithm(event.target.value as typeof algorithm)}>
+          <option value="median-cut">{t('convert.medianCut')}</option>
+          <option value="kmeans">{t('convert.kmeans')}</option>
+        </select></label>
+      </div>
+      <label>{t('convert.dithering')} <select value={dithering} onChange={event => setDithering(event.target.value as typeof dithering)}>
+        <option value="none">{t('convert.ditherNone')}</option>
+        <option value="floyd-steinberg">{t('convert.ditherFloyd')}</option>
+        <option value="ordered">{t('convert.ditherOrdered')}</option>
       </select></label>
-    </div>
-    <label>{t('convert.dithering')} <select value={dithering} onChange={event => setDithering(event.target.value as typeof dithering)}>
-      <option value="none">{t('convert.ditherNone')}</option>
-      <option value="floyd-steinberg">{t('convert.ditherFloyd')}</option>
-      <option value="ordered">{t('convert.ditherOrdered')}</option>
-    </select></label>
-    {status && <p className={status.warning ? 'hint warning' : 'hint'}>{status.text}</p>}
-    <button className="wide primary" disabled={!source || busy} aria-busy={busy} onClick={convert}>{t(busy ? 'convert.busy' : 'convert.run')}</button>
-    {!source && <p className="hint">{t('convert.needImage')}</p>}
+      {status && <p className={status.warning ? 'hint warning' : 'hint'} role="status">{status.text}</p>}
+      {status?.retry && <button className="wide" onClick={retryConversion}>{t('convert.retry')}</button>}
+      <button className="wide primary" disabled={busy} aria-busy={busy} onClick={finishAdjusting}>{t(busy ? 'convert.finishing' : 'convert.finish')}</button>
+      <button className="wide" onClick={cancelAdjusting}>{t('convert.cancel')}</button>
+      <p className="hint">{t('convert.liveHint')}</p>
+    </>}
+    {source && !adjusting && <>
+      <p className="hint">{t('convert.finished')}</p>
+      <button className="wide" onClick={resumeAdjusting}>{t('convert.resume')}</button>
+    </>}
   </div>
 }
 
-function ConstructionPanel({ editor, materials }: PanelProps & { materials: Materials }) {
-  const { pattern, construction, setConstruction, setStartingDirection, showInstructions, setShowInstructions } = editor
+function ConstructionPanel({ editor }: PanelProps) {
+  const { pattern, chart, construction, setConstruction, setStartingDirection } = editor
   const columns = construction.baseStringAxis === 'columns'
   return <div className="panel">
     <h3>{t('construction.title')}</h3>
-    <p className="hint">{t('construction.summary', { baseStrings: materials.baseStrings, knotRows: materials.totalKnots / materials.baseStrings, colorChanges: materials.colorChanges })}</p>
+    <p className="hint">{t('construction.summary', { baseStrings: chart.baseStrings, knotRows: chart.knotRows, colorChanges: chart.colorChanges })}</p>
     <label>{t('construction.axis')} <select value={construction.baseStringAxis} onChange={event => setConstruction({ baseStringAxis: event.target.value as ConstructionSettings['baseStringAxis'] })}>
       <option value="columns">{t('construction.axisColumns')}</option>
       <option value="rows">{t('construction.axisRows')}</option>
@@ -148,31 +158,107 @@ function ConstructionPanel({ editor, materials }: PanelProps & { materials: Mate
       <option value="forward">{t('construction.forward')}</option>
       <option value="backward">{t('construction.backward')}</option>
     </select></label>
-    <button className="wide" onClick={() => setShowInstructions(!showInstructions)}>{t(showInstructions ? 'construction.hide' : 'construction.show')}</button>
+  </div>
+}
+
+/** How a knot row lies on the design, in words. */
+function rowPlacement(editor: Editor, row: number): string {
+  const { chart } = editor
+  const first = chart.designCell(row, 0)
+  const last = chart.designCell(row, chart.baseStrings - 1)
+  return first.y === last.y
+    ? t('guide.onDesignRow', { number: first.y + 1 })
+    : t('guide.onDesignColumn', { number: first.x + 1 })
+}
+
+function RowFollower({ editor }: PanelProps) {
+  const { chart, activeRow, rowsDone, setFollowRow, setRowDone } = editor
+  if (activeRow === null) {
+    return <button className="wide" onClick={() => setFollowRow(rowsDone.size < chart.knotRows ? firstOpenRow(chart.knotRows, rowsDone) : 0)}>{t('guide.follow')}</button>
+  }
+  const row = chart.row(activeRow)
+  const shown = row.runs.slice(0, MAX_RUNS_SHOWN)
+  return <div className="row-follower">
+    <div className="row-nav">
+      <button onClick={() => setFollowRow(activeRow - 1)} disabled={activeRow === 0} aria-label={t('guide.previous')}>‹</button>
+      <label>{t('guide.rowField')} <input type="number" min="1" max={chart.knotRows} value={row.number} onChange={event => setFollowRow(Number(event.target.value) - 1)} /></label>
+      <button onClick={() => setFollowRow(activeRow + 1)} disabled={activeRow === chart.knotRows - 1} aria-label={t('guide.next')}>›</button>
+    </div>
+    <p className="row-title">
+      <strong>{t('guide.rowOf', { number: row.number, total: chart.knotRows })}</strong>
+      {' '}{row.direction === 'forward' ? '→' : '←'} {t(row.startSide === 'left' ? 'guide.startsLeft' : 'guide.startsRight', { string: row.runs[0].from })}
+    </p>
+    <p className="hint">{rowPlacement(editor, activeRow)}</p>
+    <ol className="runs">
+      {shown.map((run, index) => <li key={index}>
+        <span className="chip" style={{ background: run.color.hex, color: run.color.light ? '#16161d' : '#ffffff' }}>{run.color.code}</span>
+        {t('guide.run', { length: run.length, name: run.color.name, from: run.from, to: run.to })}
+      </li>)}
+    </ol>
+    {row.runs.length > shown.length && <p className="hint">{t('guide.moreRuns', { count: row.runs.length - shown.length })}</p>}
+    <label className="check"><input type="checkbox" checked={rowsDone.has(activeRow)} onChange={event => {
+      setRowDone(activeRow, event.target.checked)
+      if (event.target.checked && activeRow < chart.knotRows - 1) setFollowRow(activeRow + 1)
+    }} /> {t('guide.done')}</label>
+    <p className="hint">{t('guide.progress', { done: rowsDone.size, total: chart.knotRows })}</p>
+    <button className="wide" onClick={() => setFollowRow(null)}>{t('guide.stop')}</button>
+  </div>
+}
+
+function firstOpenRow(rows: number, done: ReadonlySet<number>): number {
+  for (let row = 0; row < rows; row++) if (!done.has(row)) return row
+  return 0
+}
+
+/** Runs listed for one row in the panel; a longer row is completed in the printed checklist. */
+const MAX_RUNS_SHOWN = 60
+/** Colours listed in the panel; the printed colour key lists all of them. */
+const MAX_KEY_SHOWN = 64
+
+function GuidePanel({ editor }: PanelProps) {
+  const { chart } = editor
+  const shown = chart.used.slice(0, MAX_KEY_SHOWN)
+  return <div className="panel">
+    <h3>{t('guide.title')}</h3>
+    <p className="hint">{t('guide.counts', { baseStrings: chart.baseStrings, knotRows: chart.knotRows, knots: chart.totalKnots.toLocaleString() })}</p>
+    <RowFollower editor={editor} />
+    <h4>{t('guide.key')}</h4>
+    <ul className="color-key">
+      {shown.map(color => <li key={color.id}>
+        <span className="chip" style={{ background: color.hex, color: color.light ? '#16161d' : '#ffffff' }}>{color.code}</span>
+        <span className="key-name">{color.name}</span>
+        <span className="key-count">{color.count.toLocaleString()}</span>
+      </li>)}
+    </ul>
+    {chart.used.length > shown.length && <p className="hint">{t('guide.moreColors', { count: chart.used.length - shown.length })}</p>}
+    <p className="hint">{t('guide.note')}</p>
   </div>
 }
 
 function ExportPanel({ editor, canvasRef }: PanelProps & { canvasRef: RefObject<HTMLCanvasElement | null> }) {
   return <div className="panel">
     <h3>{t('export.title')}</h3>
+    <button className="wide primary" onClick={editor.openPrintPreview}>{t('export.print')}</button>
+    <p className="hint">{t('export.printHint')}</p>
     <div className="export-buttons">
       <button onClick={editor.exportSvgFile}>{t('export.svg')}</button>
       <button onClick={editor.exportCsvFile}>{t('export.csv')}</button>
-      <button onClick={() => editor.exportPngFile(canvasRef.current)} disabled={editor.previewing} title={editor.previewing ? t('export.pngPreview') : undefined}>{t('export.png')}</button>
-      <button onClick={editor.print}>{t('export.print')}</button>
+      <button onClick={() => editor.exportPngFile(canvasRef.current)}>{t('export.png')}</button>
     </div>
+    <p className="hint">{t('export.artHint')}</p>
   </div>
 }
 
-type Props = { editor: Editor; materials: Materials; canvasRef: RefObject<HTMLCanvasElement | null> }
+type Props = { editor: Editor; canvasRef: RefObject<HTMLCanvasElement | null> }
 
-export function Inspector({ editor, materials, canvasRef }: Props) {
+export function Inspector({ editor, canvasRef }: Props) {
   return <aside className="inspector">
     <div className="inspector-heading"><div><p className="section-label">{t('inspector.yourDesign')}</p><h2>{t('inspector.setup')}</h2></div><span className="badge">{t('inspector.badge')}</span></div>
     <DimensionsPanel editor={editor} />
     <PalettePanel editor={editor} />
     <ConversionPanel editor={editor} />
-    <ConstructionPanel editor={editor} materials={materials} />
+    <ConstructionPanel editor={editor} />
+    <GuidePanel editor={editor} />
     <ExportPanel editor={editor} canvasRef={canvasRef} />
   </aside>
 }

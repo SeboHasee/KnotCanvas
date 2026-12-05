@@ -93,6 +93,19 @@ export function designCellForKnot(pattern: Pick<Pattern, 'width' | 'height'>, co
     : { x: width - 1 - row, y: string };                   // right column first: turned 90° anticlockwise
 }
 
+/** The inverse of `designCellForKnot`: the knot row and base string, from zero, that show design cell `(x, y)`. */
+export function knotForDesignCell(pattern: Pick<Pattern, 'width' | 'height'>, construction: ConstructionSettings, x: number, y: number): { row: number; string: number } {
+  const { width, height } = pattern;
+  if (construction.baseStringAxis === 'columns') {
+    return construction.buildFrom === 'start'
+      ? { row: y, string: x }
+      : { row: height - 1 - y, string: width - 1 - x };
+  }
+  return construction.buildFrom === 'start'
+    ? { row: x, string: height - 1 - y }
+    : { row: width - 1 - x, string: y };
+}
+
 /**
  * The design as it is knotted: one row per knot row, one column per base
  * string. The palette, name and first-row direction are unchanged.

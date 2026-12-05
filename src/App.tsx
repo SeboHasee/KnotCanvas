@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useRef } from 'react'
-import { knottingView } from './engine/construction'
-import { calculateMaterials } from './engine/pattern'
+import { useEffect, useRef } from 'react'
 import { CanvasToolbar } from './components/CanvasToolbar'
 import { Inspector } from './components/Inspector'
-import { InstructionsView } from './components/InstructionsView'
 import { PatternCanvas } from './components/PatternCanvas'
+import { PrintPreview } from './components/PrintPreview'
 import { Sidebar } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
 import { TopBar } from './components/TopBar'
@@ -15,10 +13,12 @@ import { useEditor } from './state/useEditor'
 function App() {
   const editor = useEditor(platform)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const { undo, redo, save, openProject, setTool, zoomBy } = editor
+  const { undo, redo, save, openProject, setTool, zoomBy, printOpen } = editor
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
+      // The print preview covers the editor; its own keys are handled there.
+      if (printOpen) return
       const target = event.target as HTMLElement
       if (target.isContentEditable || /INPUT|TEXTAREA|SELECT/.test(target.tagName)) return
       const key = event.key.toLowerCase()
@@ -37,13 +37,13 @@ function App() {
     }
     window.addEventListener('keydown', keydown)
     return () => window.removeEventListener('keydown', keydown)
-  }, [openProject, redo, save, setTool, undo, zoomBy])
+  }, [openProject, printOpen, redo, save, setTool, undo, zoomBy])
 
-  // Counts follow the pattern as it is knotted, not as it is drawn.
-  const materials = useMemo(
-    () => calculateMaterials(knottingView(editor.pattern, editor.construction)),
-    [editor.pattern, editor.construction],
-  )
+  const banner = !editor.adjusting ? null
+    : !editor.knotsAllowed || !editor.colorsAllowed ? t('adjust.bannerInvalid')
+    : editor.conversionPending ? t('adjust.bannerUpdating')
+    : editor.conversionError ? t('adjust.bannerFailed')
+    : t('adjust.banner')
 
   return <div className="app" data-platform={platform.kind}>
     <TopBar editor={editor} />
@@ -51,13 +51,13 @@ function App() {
       <Sidebar editor={editor} />
       <main className="center">
         <CanvasToolbar editor={editor} />
-        {editor.previewing && <p className="preview-banner">{t('preview.banner')}</p>}
+        {banner && <p className="preview-banner">{banner}</p>}
         <PatternCanvas editor={editor} canvasRef={canvasRef} />
-        <StatusBar editor={editor} materials={materials} />
+        <StatusBar editor={editor} />
       </main>
-      <Inspector editor={editor} materials={materials} canvasRef={canvasRef} />
+      <Inspector editor={editor} canvasRef={canvasRef} />
     </div>
-    {editor.showInstructions && <InstructionsView editor={editor} materials={materials} />}
+    {printOpen && <PrintPreview editor={editor} />}
   </div>
 }
 

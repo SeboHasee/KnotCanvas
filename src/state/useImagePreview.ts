@@ -88,6 +88,7 @@ export function useImagePreview(source: SourceImage | null, settings: PreviewSet
   const [latest, setPreview] = useState<Preview | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const settingsRef = useRef(settings)
   const loggedRef = useRef<SourceImage | null>(null)
   // Callers of `current` waiting for the conversion in progress.
@@ -113,6 +114,7 @@ export function useImagePreview(source: SourceImage | null, settings: PreviewSet
     }
     let superseded = false
     setPending(true)
+    setError(null)
     const timer = setTimeout(async () => {
       try {
         const output = await converter.run(buildJob(source, current))
@@ -136,7 +138,10 @@ export function useImagePreview(source: SourceImage | null, settings: PreviewSet
       }
     }, SETTLE_MS)
     return () => { superseded = true; clearTimeout(timer); settle(null) }
-  }, [converter, key, settle, source])
+  }, [attempt, converter, key, settle, source])
+
+  /** Convert again with the same settings, after a failure. */
+  const retry = useCallback(() => setAttempt(count => count + 1), [])
 
   /**
    * The preview for the current settings, waiting for it if it is still being made.
@@ -149,5 +154,5 @@ export function useImagePreview(source: SourceImage | null, settings: PreviewSet
     return new Promise(resolve => waiters.current.push({ key, resolve }))
   }, [key, pending, preview, source])
 
-  return { preview, pending, error, key, current }
+  return { preview, pending, error, key, current, retry }
 }

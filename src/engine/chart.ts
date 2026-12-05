@@ -1,0 +1,143 @@
+/**
+ * The counted chart of a pattern: every knot's colour, code and position, as
+ * drawn (design columns and rows) and as worked (base strings and knot rows).
+ * The editor, the working guide and the printed pages all read this, so they
+ * cannot disagree. It describes visible colours only, not how to tie the knots.
+ */
+import { designCellForKnot, knotForDesignCell, knottingSize, type ConstructionSettings } from './construction.ts';
+import { validatePatternSettings, type Direction, type Pattern } from './pattern.ts';
+
+export type ChartColor = {
+  /** Position in the palette. */
+  index: number;
+  id: string;
+  name: string;
+  hex: string;
+  /** Short code shown in cells, the colour key and the row guide. Follows the palette position, so it is stable while the pattern is edited. */
+  code: string;
+  /** Number of knots of this colour. */
+  count: number;
+  /** True when dark text is readable on this colour. */
+  light: boolean;
+};
+
+export type GuideRun = {
+  color: ChartColor;
+  length: number;
+  /** First and last base string of the run, counted from one, in the order they are worked. */
+  from: number;
+  to: number;
+};
+
+export type GuideRow = {
+  /** Knot row, counted from one. */
+  number: number;
+  direction: Direction;
+  /** The side of the chart where this row starts. */
+  startSide: 'left' | 'right';
+  runs: GuideRun[];
+};
+
+export type Chart = {
+  baseStrings: number;
+  knotRows: number;
+  totalKnots: number;
+  /** Colour changes inside knot rows, summed over the chart. */
+  colorChanges: number;
+  /** One entry per palette colour, in palette order. */
+  colors: ChartColor[];
+  /** The colours that occur in the chart. */
+  used: ChartColor[];
+  /** Changes when the size or the orientation of the chart changes, so row progress cannot be carried onto different knots. */
+  signature: string;
+  /** Colour of the knot in `row` on `string`, both from zero as the maker sees the work. */
+  colorAt(row: number, string: number): ChartColor;
+  /** Colour of design cell `(x, y)`, from zero. */
+  colorAtDesign(x: number, y: number): ChartColor;
+  designCell(row: number, string: number): { x: number; y: number };
+  knotFor(x: number, y: number): { row: number; string: number };
+  directionOf(row: number): Direction;
+  /** The colour runs of one knot row in the order they are worked. */
+  row(row: number): GuideRow;
+};
+
+/** A, B, … Z, AA, AB, …: a distinct code for every palette position, however large the palette. */
+export function colorCode(index: number): string {
+  let code = '';
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+    code = String.fromCharCode(65 + (n - 1) % 26) + code;
+  }
+  return code;
+}
+
+function isLight(hex: string): boolean {
+  const value = hex.length === 4
+    ? hex.slice(1).split('').map(part => part + part).join('')
+    : hex.slice(1);
+  const [r, g, b] = [0, 2, 4].map(offset => parseInt(value.slice(offset, offset + 2), 16));
+  return (r * 299 + g * 587 + b * 114) / 1000 >= 140;
+}
+
+export function buildChart(pattern: Pattern, construction: ConstructionSettings): Chart {
+  const ids = validatePatternSettings(pattern);
+  const { width, height, cells } = pattern;
+  const { baseStrings, knotRows } = knottingSize(pattern, construction);
+  const colors: ChartColor[] = pattern.palette.map((color, index) => (
+    { index, id: color.id, name: color.name, hex: color.hex, code: colorCode(index), count: 0, light: isLight(color.hex) }
+  ));
+  const byId = new Map(colors.map(color => [color.id, color]));
+  // A knot row runs along the design's rows when the base strings follow its columns, and along its columns otherwise.
+  const alongRows = construction.baseStringAxis === 'columns';
+  let colorChanges = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const id = cells[y * width + x];
+      const color = byId.get(id);
+      if (!color || !ids.has(id)) throw new Error(`Cell ${y * width + x} references an unknown palette color: ${String(id)}`);
+      color.count++;
+      const previous = alongRows ? (x > 0 ? cells[y * width + x - 1] : id) : (y > 0 ? cells[(y - 1) * width + x] : id);
+      if (previous !== id) colorChanges++;
+    }
+  }
+  const colorAtDesign = (x: number, y: number) => byId.get(cells[y * width + x])!;
+  const designCell = (row: number, string: number) => designCellForKnot(pattern, construction, row, string);
+  const colorAt = (row: number, string: number) => {
+    const { x, y } = designCell(row, string);
+    return colorAtDesign(x, y);
+  };
+  const directionOf = (row: number): Direction => (
+    row % 2 === 0 ? pattern.startingDirection : pattern.startingDirection === 'forward' ? 'backward' : 'forward'
+  );
+  const row = (index: number): GuideRow => {
+    if (!Number.isSafeInteger(index) || index < 0 || index >= knotRows) throw new RangeError('Knot row out of range');
+    const direction = directionOf(index);
+    const runs: GuideRun[] = [];
+    for (let position = 0; position < baseStrings; position++) {
+      const string = direction === 'forward' ? position : baseStrings - 1 - position;
+      const color = colorAt(index, string);
+      const last = runs.at(-1);
+      if (last && last.color === color) {
+        last.length++;
+        last.to = string + 1;
+      } else {
+        runs.push({ color, length: 1, from: string + 1, to: string + 1 });
+      }
+    }
+    return { number: index + 1, direction, startSide: direction === 'forward' ? 'left' : 'right', runs };
+  };
+  return {
+    baseStrings,
+    knotRows,
+    totalKnots: cells.length,
+    colorChanges,
+    colors,
+    used: colors.filter(color => color.count > 0),
+    signature: [baseStrings, knotRows, construction.baseStringAxis, construction.buildFrom, pattern.startingDirection].join('|'),
+    colorAt,
+    colorAtDesign,
+    designCell,
+    knotFor: (x, y) => knotForDesignCell(pattern, construction, x, y),
+    directionOf,
+    row,
+  };
+}

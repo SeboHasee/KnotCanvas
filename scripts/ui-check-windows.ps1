@@ -279,17 +279,23 @@ try {
   $image = New-TestImage
   Invoke-Button 'Choose image'
   Choose-File $image
-  Wait-For 'the image to load' { Find-NameLike '*loaded. Size set to*' } 20 | Out-Null
+  Wait-For 'the image to load' { Find-NameLike '*loaded. The pattern now follows*' } 20 | Out-Null
   Check $true 'an image was chosen in the native dialog and decoded'
-  # The canvas previews the conversion while the image's settings are adjusted.
-  Wait-For 'the live preview' { (Get-Names) -contains 'Image preview' } 30 | Out-Null
-  Check (-not ((Get-Names) -contains '1 colors')) 'the image is previewed on the canvas before it is converted'
+  # The pattern follows the image settings by itself: nothing has to be pressed to convert.
+  Wait-For 'the pattern to follow the image' { -not ((Get-Names) -contains '1 colors') } 30 | Out-Null
+  Check $true 'the image became the pattern without a Convert button'
   Check ((Get-Names) -contains 'Knot resolution') 'the knot resolution can be set beside the image'
-  # The pattern is still blank, so converting replaces it without a confirmation.
-  Invoke-Button 'Convert to pattern'
-  Wait-For 'the conversion' { Find-NameLike 'Image converted to*' } 60 | Out-Null
-  Check (-not ((Get-Names) -contains 'Image preview')) 'the canvas shows the converted pattern'
-  Check (-not ((Get-Names) -contains '1 colors')) 'the image was converted into a multi-colour pattern'
+  Check ((Get-Names) -contains 'Color key') 'the working guide lists the colors with their codes'
+  Invoke-Button 'Finish adjusting'
+  Wait-For 'the adjustment to finish' { Find-NameLike 'Image adjustment finished*' } 30 | Out-Null
+  Check (-not ((Get-Names) -contains '1 colors')) 'the pattern is kept after the adjustment is finished'
+
+  # The print preview lays out the numbered working chart; nothing is sent to a printer.
+  Invoke-Button 'Print preview'
+  Wait-For 'the print preview' { Find-NameLike 'Counted working chart*sheet 1 of*' } 30 | Out-Null
+  Check ((Get-Names) -contains 'Pattern overview') 'the print preview shows the overview and the counted working chart'
+  Invoke-Button 'Close preview'
+  Wait-For 'the print preview to close' { -not ((Get-Names) -contains 'Close preview') } 15 | Out-Null
   # Let the log batch reach the file before the process is stopped.
   Start-Sleep -Seconds 2
   Stop-Editor
