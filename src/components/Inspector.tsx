@@ -1,4 +1,5 @@
 import type { RefObject } from 'react'
+import type { ConstructionSettings } from '../engine/construction'
 import type { ConversionOptions } from '../engine/conversion'
 import type { Materials, Pattern } from '../engine/pattern'
 import { MAX_NAME_LENGTH, MAX_PALETTE } from '../editor/tools'
@@ -62,10 +63,19 @@ function ConversionPanel({ editor }: PanelProps) {
 }
 
 function ConstructionPanel({ editor, materials }: PanelProps & { materials: Materials }) {
-  const { pattern, setStartingDirection, showInstructions, setShowInstructions } = editor
+  const { pattern, construction, setConstruction, setStartingDirection, showInstructions, setShowInstructions } = editor
+  const columns = construction.baseStringAxis === 'columns'
   return <div className="panel">
     <h3>{t('construction.title')}</h3>
-    <p className="hint">{t('construction.summary', { baseStrings: materials.baseStrings, colorChanges: materials.colorChanges })}</p>
+    <p className="hint">{t('construction.summary', { baseStrings: materials.baseStrings, knotRows: materials.totalKnots / materials.baseStrings, colorChanges: materials.colorChanges })}</p>
+    <label>{t('construction.axis')} <select value={construction.baseStringAxis} onChange={event => setConstruction({ baseStringAxis: event.target.value as ConstructionSettings['baseStringAxis'] })}>
+      <option value="columns">{t('construction.axisColumns')}</option>
+      <option value="rows">{t('construction.axisRows')}</option>
+    </select></label>
+    <label>{t('construction.from')} <select value={construction.buildFrom} onChange={event => setConstruction({ buildFrom: event.target.value as ConstructionSettings['buildFrom'] })}>
+      <option value="start">{t(columns ? 'construction.fromTop' : 'construction.fromLeft')}</option>
+      <option value="end">{t(columns ? 'construction.fromBottom' : 'construction.fromRight')}</option>
+    </select></label>
     <label>{t('construction.firstRow')} <select value={pattern.startingDirection} onChange={event => setStartingDirection(event.target.value as Pattern['startingDirection'])}>
       <option value="forward">{t('construction.forward')}</option>
       <option value="backward">{t('construction.backward')}</option>

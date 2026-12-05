@@ -1,6 +1,6 @@
 # Construction model
 
-**Status: draft specification. No engine code implements it yet.**
+**Status: draft specification.** Only the [project settings](#project-settings) and [orientation mapping](#orientation-mapping) are implemented. No knots, threads, steps or simulator exist in code.
 
 This document defines how KnotCanvas will describe the physical construction of an alpha pattern. Per the [plan](../Plan.md), no construction-engine code is written until this specification is accepted and independent golden fixtures exist.
 
@@ -94,7 +94,20 @@ Image width is never assumed to equal the number of base strings. Every project 
 
 Typical bracelet: a design 40 cells long and 9 cells wide is 9 base strings and 40 knot rows. For a wall piece the user chooses the orientation independently of the image dimensions.
 
-The mapping from a knot position (knot row `r`, base string `s`, both counted from the maker's point of view) to a design cell `(x, y)` is a pure function of the first three settings and must be covered by tests for all eight combinations.
+### Orientation mapping
+
+Implemented in `src/engine/construction.ts` and stored per project (see [PROJECT_FORMAT.md](PROJECT_FORMAT.md)). Knot row `r` and base string `s` are counted from zero as the maker sees the work: first knot row at the top, first base string on the left. `W` and `H` are the design's width and height.
+
+| Base-string axis | Knotted from | Design cell `(x, y)` | The maker sees the design |
+| --- | --- | --- | --- |
+| columns | top | `(s, r)` | as drawn |
+| columns | bottom | `(W−1−s, H−1−r)` | turned 180° |
+| rows | left | `(r, H−1−s)` | turned 90° clockwise |
+| rows | right | `(W−1−r, s)` | turned 90° anticlockwise |
+
+**[D]** Every case is a rotation, never a mirror image, on the reasoning that the finished piece is simply turned back to view it. This assumes the maker looks at the face that will be displayed while knotting. Whether that holds for the techniques above is **[O]**; if a technique is worked from the back, its mapping is the mirror image and must say so.
+
+Tests cover all eight combinations of axis, starting edge and first-row direction, and check that each mapping visits every cell once and is not mirrored.
 
 ## State
 

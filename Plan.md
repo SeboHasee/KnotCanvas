@@ -48,8 +48,8 @@ What automation can and cannot do: a coding agent can write code, workflows and 
 | | Deliverable | Status |
 | --- | --- | --- |
 | M0 | Foundations: engineering track and construction specification | Engineering done. Specification drafted; fixtures open. |
-| M1 | Installable skeleton | Not complete. The Windows runner builds the installer and portable ZIP, and silent install works. The WebDriver launch check failed on its only Windows run, so it is unconfirmed that the app starts on Windows. See [Windows release](docs/WINDOWS_RELEASE.md#current-status). |
-| M2 | Data model v2 and native files | Not started |
+| M1 | Installable skeleton | Not complete. On the Windows runner the installer builds, installs silently, and the installed application starts and stays running. The in-app editor check has not passed on Windows yet (the first test harness could not attach; it has been replaced), and portable mode and uninstall are unconfirmed there. No release is published. See [Windows release](docs/WINDOWS_RELEASE.md#current-status). |
+| M2 | Data model v2 and native files | In progress. Done: ZIP project format with limits, construction settings per project, version 1 migration with a saved fixture, save and open in the editor. Open: typed cell arrays in memory, diff history, removing the per-edit serialization check, save in place, autosave, recent files, recovery journal. The data model is not yet declared frozen. |
 | M3 | Construction engine v1 | Not started. Blocked on M0 fixtures and M2. |
 | M4 | Editor | Not started |
 | M5 | Conversion studio | Not started |

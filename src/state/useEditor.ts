@@ -4,11 +4,17 @@ import type { Pattern } from '../engine/pattern'
 import { convertImage } from '../engine/conversion'
 import type { ConversionOptions } from '../engine/conversion'
 import { exportCsv, exportSvg, parseProject, serializeProject } from '../engine/project'
+import { DEFAULT_CONSTRUCTION, parseConstruction } from '../engine/construction'
+import type { ConstructionSettings } from '../engine/construction'
+import { PROJECT_MIME_TYPE, decodeProjectFile, encodeProjectFile } from '../engine/projectFile'
+import type { ProjectDocument } from '../engine/projectFile'
 import { MAX_AXIS, MAX_NAME_LENGTH, MAX_PROJECT_FILE_BYTES, dimensionsAllowed, nextColorId, safeFileName } from '../editor/tools'
 import { t } from '../i18n'
 import type { Platform, SaveRequest } from '../platform'
 
 const RECOVERY_KEY = 'knotcanvas-recovery-v1'
+// Construction settings are recovered beside the version 1 pattern so older recovery data stays readable.
+const RECOVERY_CONSTRUCTION_KEY = 'knotcanvas-recovery-construction-v1'
 const HISTORY_LIMIT = 50
 
 export type Tool = 'pencil' | 'fill' | 'eyedropper'
@@ -18,18 +24,21 @@ function reason(error: unknown, fallback = t('msg.unknownError')): string {
   return error instanceof Error ? error.message : fallback
 }
 
-function readRecovery(platform: Platform): { pattern: Pattern; recoveryBlocked: boolean } {
+function readRecovery(platform: Platform): ProjectDocument & { recoveryBlocked: boolean } {
+  const blank = () => ({ pattern: createPattern(24, 32), construction: { ...DEFAULT_CONSTRUCTION } })
   try {
     const saved = platform.storage.get(RECOVERY_KEY)
     if (saved) {
       const pattern = parseProject(saved)
       if (pattern.width > MAX_AXIS || pattern.height > MAX_AXIS) throw new Error('Recovery exceeds the canvas limit.')
-      return { pattern, recoveryBlocked: false }
+      const settings = platform.storage.get(RECOVERY_CONSTRUCTION_KEY)
+      const construction = settings ? parseConstruction(JSON.parse(settings)) : { ...DEFAULT_CONSTRUCTION }
+      return { pattern, construction, recoveryBlocked: false }
     }
   } catch {
-    return { pattern: createPattern(24, 32), recoveryBlocked: true }
+    return { ...blank(), recoveryBlocked: true }
   }
-  return { pattern: createPattern(24, 32), recoveryBlocked: false }
+  return { ...blank(), recoveryBlocked: false }
 }
 
 /** Editor state and every action the UI can perform on it. */
@@ -38,8 +47,10 @@ export function useEditor(platform: Platform) {
   const [pattern, setPattern] = useState<Pattern>(initial.pattern)
   const [recoveryBlocked, setRecoveryBlocked] = useState(initial.recoveryBlocked)
   const patternRef = useRef(pattern)
-  const [past, setPast] = useState<Pattern[]>([])
-  const [future, setFuture] = useState<Pattern[]>([])
+  const [construction, setConstructionState] = useState<ConstructionSettings>(initial.construction)
+  const constructionRef = useRef(construction)
+  const [past, setPast] = useState<ProjectDocument[]>([])
+  const [future, setFuture] = useState<ProjectDocument[]>([])
   const [selected, setSelected] = useState(pattern.palette[0].id)
   const [tool, setTool] = useState<Tool>('pencil')
   const [zoom, setZoom] = useState(100)
@@ -60,60 +71,77 @@ export function useEditor(platform: Platform) {
 
   useEffect(() => { dirtyRef.current = dirty }, [dirty])
 
-  /** Apply a candidate pattern after checking it can be serialized. */
-  const update = useCallback((next: Pattern, history = true) => {
-    try {
-      serializeProject(next)
-    } catch (error) {
-      setMessage(t('msg.changeRejected', { reason: reason(error, t('msg.invalidProject')) }))
-      return false
+  const snapshot = useCallback((): ProjectDocument => (
+    { pattern: patternRef.current, construction: constructionRef.current }
+  ), [])
+
+  /**
+   * Apply a candidate pattern and, optionally, construction settings. Unless
+   * `trusted`, the candidate is first checked against the project limits by
+   * serializing it; a failing candidate is rejected and reported.
+   */
+  const update = useCallback((next: Pattern, history = true, nextConstruction?: ConstructionSettings, trusted = false) => {
+    if (!trusted) {
+      try {
+        serializeProject(next)
+      } catch (error) {
+        setMessage(t('msg.changeRejected', { reason: reason(error, t('msg.invalidProject')) }))
+        return false
+      }
     }
     if (history) {
-      const current = patternRef.current
+      const current = snapshot()
       setPast(previous => [...previous.slice(-(HISTORY_LIMIT - 1)), current])
       setFuture([])
     }
     patternRef.current = next
     setPattern(next)
+    if (nextConstruction) {
+      constructionRef.current = nextConstruction
+      setConstructionState(nextConstruction)
+    }
     setDirty(true)
     return true
-  }, [])
+  }, [snapshot])
 
-  const restore = useCallback((target: Pattern) => {
-    patternRef.current = target
-    setPattern(target)
-    setWidth(target.width)
-    setHeight(target.height)
+  const restore = useCallback((target: ProjectDocument) => {
+    patternRef.current = target.pattern
+    constructionRef.current = target.construction
+    setPattern(target.pattern)
+    setConstructionState(target.construction)
+    setWidth(target.pattern.width)
+    setHeight(target.pattern.height)
     setDirty(true)
   }, [])
 
   const undo = useCallback(() => {
     if (!past.length) return
-    const current = patternRef.current
+    const current = snapshot()
     setFuture(next => [...next, current])
     setPast(past.slice(0, -1))
     restore(past[past.length - 1])
-  }, [past, restore])
+  }, [past, restore, snapshot])
 
   const redo = useCallback(() => {
     if (!future.length) return
-    const current = patternRef.current
+    const current = snapshot()
     setPast(next => [...next, current])
     setFuture(future.slice(0, -1))
     restore(future[future.length - 1])
-  }, [future, restore])
+  }, [future, restore, snapshot])
 
   useEffect(() => {
     if (recoveryBlocked) return
     const timer = setTimeout(() => {
       try {
         platform.storage.set(RECOVERY_KEY, serializeProject(pattern))
+        platform.storage.set(RECOVERY_CONSTRUCTION_KEY, JSON.stringify(construction))
       } catch {
         setMessage(t('msg.recoveryWriteFailed'))
       }
     }, 500)
     return () => clearTimeout(timer)
-  }, [pattern, platform, recoveryBlocked])
+  }, [construction, pattern, platform, recoveryBlocked])
 
   useEffect(() => {
     if (!pattern.palette.some(color => color.id === selected)) setSelected(pattern.palette[0].id)
@@ -124,8 +152,9 @@ export function useEditor(platform: Platform) {
     [platform],
   )
 
-  const replace = useCallback((next: Pattern) => {
-    if (!update(next)) return false
+  /** Replace the whole document. New and converted patterns start from default construction settings. */
+  const replace = useCallback((next: Pattern, nextConstruction: ConstructionSettings = { ...DEFAULT_CONSTRUCTION }) => {
+    if (!update(next, true, nextConstruction)) return false
     setSelected(next.palette[0].id)
     setWidth(next.width)
     setHeight(next.height)
@@ -134,21 +163,22 @@ export function useEditor(platform: Platform) {
 
   const save = useCallback(async () => {
     try {
-      const current = patternRef.current
+      const current = snapshot()
+      const bytes = await encodeProjectFile(current, __APP_VERSION__)
       const result = await platform.saveFile({
-        suggestedName: `${safeFileName(current.name, t('file.fallbackName'))}.knotcanvas`,
-        data: serializeProject(current),
-        mimeType: 'application/json',
+        suggestedName: `${safeFileName(current.pattern.name, t('file.fallbackName'))}.knotcanvas`,
+        data: new Blob([bytes as BlobPart]),
+        mimeType: PROJECT_MIME_TYPE,
         filterName: t('file.projectFilter'),
         extensions: ['knotcanvas'],
       })
       if (result === 'cancelled') return
-      if (patternRef.current === current) setDirty(false)
+      if (patternRef.current === current.pattern && constructionRef.current === current.construction) setDirty(false)
       setMessage(t(platform.kind === 'desktop' ? 'msg.savedDesktop' : 'msg.savedBrowser'))
     } catch (error) {
       setMessage(t('msg.saveFailed', { reason: reason(error) }))
     }
-  }, [platform])
+  }, [platform, snapshot])
 
   const exportFile = useCallback(async (build: () => SaveRequest | Promise<SaveRequest>) => {
     try {
@@ -188,13 +218,14 @@ export function useEditor(platform: Platform) {
   }, [confirmReplacement, height, replace, width])
 
   const openProject = useCallback(async () => {
-    const file = await platform.pickFile('.knotcanvas,application/json')
+    const file = await platform.pickFile('.knotcanvas,application/json,application/zip')
     if (!file || !await confirmReplacement()) return
     try {
       if (file.size > MAX_PROJECT_FILE_BYTES) throw new Error(t('msg.fileTooLarge'))
-      const next = parseProject(await file.text())
+      const opened = await decodeProjectFile(new Uint8Array(await file.blob.arrayBuffer()))
+      const next = opened.pattern
       if (next.width > MAX_AXIS || next.height > MAX_AXIS) throw new Error(t('msg.projectTooLarge'))
-      if (replace(next)) setMessage(t('msg.opened'))
+      if (replace(next, opened.construction)) setMessage(t(opened.sourceVersion === 1 ? 'msg.openedMigrated' : 'msg.opened'))
     } catch (error) {
       setMessage(t('msg.openFailed', { reason: reason(error) }))
     }
@@ -257,10 +288,25 @@ export function useEditor(platform: Platform) {
     update({ ...patternRef.current, startingDirection })
   }, [update])
 
-  /** Replace the cell array; `history` is false for the later samples of one stroke. */
-  const applyCells = useCallback((cells: string[], history: boolean) => (
-    update({ ...patternRef.current, cells }, history)
-  ), [update])
+  const setConstruction = useCallback((change: Partial<ConstructionSettings>) => {
+    try {
+      const next = parseConstruction({ ...constructionRef.current, ...change })
+      update(patternRef.current, true, next, true)
+    } catch (error) {
+      setMessage(t('msg.changeRejected', { reason: reason(error) }))
+    }
+  }, [update])
+
+  /**
+   * Replace the cell array; `history` is false for the later samples of one stroke.
+   * Painting only rearranges palette IDs the pattern already uses, so it cannot
+   * break a project limit and skips the full-project check that other edits get.
+   */
+  const applyCells = useCallback((cells: string[], history: boolean) => {
+    const current = patternRef.current
+    if (cells.length !== current.cells.length) return false
+    return update({ ...current, cells }, history, undefined, true)
+  }, [update])
 
   const replaceRecovery = useCallback(async () => {
     if (await platform.confirm(t('confirm.replaceRecovery'))) setRecoveryBlocked(false)
@@ -271,12 +317,12 @@ export function useEditor(platform: Platform) {
   }, [])
 
   return {
-    pattern, patternRef, selected, tool, zoom, showGrid, cursor, message, width, height, colors, algorithm,
+    pattern, patternRef, construction, selected, tool, zoom, showGrid, cursor, message, width, height, colors, algorithm,
     dithering, source, showInstructions, dirty, recoveryBlocked,
     canUndo: past.length > 0, canRedo: future.length > 0,
     setSelected, setTool, setShowGrid, setCursor, setWidth, setHeight, setColors, setAlgorithm, setDithering,
     setShowInstructions, zoomBy, undo, redo, save, exportSvgFile, exportCsvFile, exportPngFile, print,
-    createNew, openProject, importImage, convert, rename, addColor, editColor, setStartingDirection,
+    createNew, openProject, importImage, convert, rename, addColor, editColor, setStartingDirection, setConstruction,
     applyCells, replaceRecovery,
   }
 }

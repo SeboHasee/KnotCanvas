@@ -21,7 +21,7 @@ function Save-Diagnostics($Label) {
   try {
     $directory = Join-Path $PWD 'smoke-diagnostics'
     New-Item $directory -ItemType Directory -Force | Out-Null
-    $processes = Get-Process | Where-Object { $_.ProcessName -match 'KnotCanvas|msedgewebview2|msedgedriver|tauri-driver' } |
+    $processes = Get-Process | Where-Object { $_.ProcessName -match 'KnotCanvas|msedgewebview2' } |
       Select-Object Id, ProcessName, MainWindowTitle | Format-Table -AutoSize | Out-String
     Write-Host "Processes ($Label):`n$processes"
     $processes | Set-Content (Join-Path $directory "$Label-processes.txt")
@@ -42,28 +42,9 @@ function Stop-KnotCanvas {
   Start-Sleep -Seconds 2
 }
 
-# msedgedriver must match the installed WebView2 runtime.
-$clientKeys = @(
-  'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
-  'HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
-  'HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-)
-$webview = $null
-foreach ($key in $clientKeys) {
-  $item = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
-  if ($item -and $item.PSObject.Properties['pv'] -and $item.pv -ne '0.0.0.0') { $webview = $item.pv; break }
-}
-Assert $webview 'the WebView2 runtime is installed on the runner'
-Write-Host "WebView2 runtime $webview"
-
 $work = Join-Path $env:RUNNER_TEMP 'knotcanvas-smoke'
 Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 New-Item $work -ItemType Directory | Out-Null
-$driverZip = Join-Path $work 'edgedriver.zip'
-Invoke-WebRequest "https://msedgedriver.microsoft.com/$webview/edgedriver_win64.zip" -OutFile $driverZip
-Expand-Archive $driverZip (Join-Path $work 'edgedriver')
-$nativeDriver = Join-Path $work 'edgedriver\msedgedriver.exe'
-Assert (Test-Path $nativeDriver) 'msedgedriver was downloaded'
 
 # --- Installed application -------------------------------------------------
 $installDir = Join-Path $env:LOCALAPPDATA 'KnotCanvas'
@@ -90,9 +71,9 @@ Assert (-not $app.HasExited) 'the installed application stays running after laun
 Assert (Test-Path (Join-Path $profileData 'EBWebView')) 'the installed application initialised WebView2 in the user profile'
 Stop-KnotCanvas
 
-node scripts/smoke-test.mjs --app $installed --native-driver $nativeDriver
-if ($LASTEXITCODE -ne 0) { Save-Diagnostics 'installed-webdriver-failure' }
-Assert ($LASTEXITCODE -eq 0) 'the installed application passed the WebDriver check'
+node scripts/smoke-test.mjs --app $installed --driver cdp
+if ($LASTEXITCODE -ne 0) { Save-Diagnostics 'installed-editor-failure' }
+Assert ($LASTEXITCODE -eq 0) 'the installed application passed the editor check'
 Stop-KnotCanvas
 
 # `_?=` makes the NSIS uninstaller run in place so -Wait covers the whole uninstall.
@@ -119,9 +100,9 @@ Assert (-not $app.HasExited) 'the portable application stays running after launc
 Assert (Test-Path (Join-Path $dataDir 'EBWebView')) 'the portable application initialised WebView2 in KnotCanvasData'
 Stop-KnotCanvas
 
-node scripts/smoke-test.mjs --app $portable --native-driver $nativeDriver --expect-data-dir $dataDir
-if ($LASTEXITCODE -ne 0) { Save-Diagnostics 'portable-webdriver-failure' }
-Assert ($LASTEXITCODE -eq 0) 'the portable application passed the WebDriver check'
+node scripts/smoke-test.mjs --app $portable --driver cdp --expect-data-dir $dataDir
+if ($LASTEXITCODE -ne 0) { Save-Diagnostics 'portable-editor-failure' }
+Assert ($LASTEXITCODE -eq 0) 'the portable application passed the editor check'
 Stop-KnotCanvas
 Assert (-not (Test-Path $profileData)) 'portable mode wrote nothing to the user profile'
 

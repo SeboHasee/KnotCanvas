@@ -7,14 +7,17 @@
 - `engine/pattern.test.ts`: creation, validation, alternating traversal, runs, reconstruction, counts and malformed input.
 - `engine/conversion.test.ts`: transparency, resizing, palette bounds/determinism, quantizers, dithering and invalid input.
 - `engine/project.test.ts`: JSON round trips and validation/bounds, SVG escaping, CSV content and spreadsheet-formula protection.
+- `engine/zip.test.ts`: round trips, determinism, interoperability with Python's `zipfile` in both directions, and rejection of path traversal, duplicates, encryption, unknown compression, oversize entries, decompression bombs, wrong sizes, bad checksums and truncation.
+- `engine/projectFile.test.ts`: version 2 layout and round trip, migration of a saved version 1 fixture without loss, detection by content, limits, newer-version and unknown-feature refusal, and twenty kinds of malformed file.
+- `engine/construction.test.ts`: all eight orientation combinations with hand-written expectations, that each is a rotation and not a mirror, and settings validation.
 - `editor/tools.test.ts`: dimension limits, flood fill, line drawing, palette IDs and file-name cleaning.
 - `i18n/i18n.test.ts`: lookup, placeholders, locale fallback and well-formed strings.
 
 `cargo test` in `src-tauri` covers the desktop shell: file-name and extension validation, atomic writes, and portable-mode folder resolution including the unwritable case.
 
-`scripts/smoke-test.mjs` drives a built desktop executable through WebDriver: the editor renders, the desktop platform layer is active, an edit updates the UI, the native save command is reachable and rejects invalid input, and recovery is written. `scripts/smoke-test-windows.ps1` wraps it on Windows with a silent install, uninstall and a portable-mode run.
+`scripts/smoke-test.mjs` starts a built desktop executable and checks that the editor renders, the desktop platform layer is active, an edit updates the UI, the native save command is reachable and rejects invalid input, and recovery is written. It drives the app through WebDriver (`tauri-driver`) on Linux and through the Chrome DevTools Protocol on Windows. `scripts/smoke-test-windows.ps1` wraps it on Windows with a silent install, a plain launch check, uninstall and a portable-mode run.
 
-CI (`.github/workflows/ci.yml`) runs the unit tests, lint and web build on Linux, and the Rust checks, Windows build and smoke test on a Windows runner, on every push.
+CI (`.github/workflows/ci.yml`) runs the unit tests, lint and web build on Linux, and the Rust checks, Windows build and smoke test on a Windows runner, for every pull-request commit and every push to `main`.
 
 There are no React component tests. Native dialogs, the close prompt and printing are not automated. The presence of tests does not by itself establish that they pass in a particular environment.
 
@@ -49,4 +52,4 @@ The per-release-candidate checklist for a real Windows 11 PC, and the clean-VM c
 
 ## Gaps and next steps
 
-There are no component-level UI, accessibility, browser compatibility or performance tests. GitHub runners already have WebView2 and run Windows Server, so they cannot show behaviour on a clean Windows 10 or 11 PC. Measure the main-thread cost of per-change serialization and memory use on representative large inputs. The construction engine does not exist yet; its validation rules and fixture requirements are in [CONSTRUCTION_MODEL.md](CONSTRUCTION_MODEL.md), and no physical validation has been done.
+There are no component-level UI, accessibility, browser compatibility or performance tests. GitHub runners already have WebView2 and run Windows Server, so they cannot show behaviour on a clean Windows 10 or 11 PC. Measure paint latency and memory use on representative large inputs. The construction engine does not exist yet; its validation rules and fixture requirements are in [CONSTRUCTION_MODEL.md](CONSTRUCTION_MODEL.md), and no physical validation has been done.

@@ -1,10 +1,17 @@
-// Launches a built KnotCanvas executable through tauri-driver (WebDriver) and
-// checks that the editor renders and responds. No npm dependencies.
+// Starts a built KnotCanvas executable and checks that the editor renders and
+// responds. No npm dependencies.
 //
-//   node scripts/smoke-test.mjs --app <path to executable>
-//        [--native-driver <path to msedgedriver.exe>]   (Windows)
+//   node scripts/smoke-test.mjs --app <path to executable> [--driver cdp|webdriver]
 //        [--expect-data-dir <folder that must exist and be non-empty afterwards>]
-//        [--port 4444]
+//        [--port <number>]
+//
+// Drivers:
+//   cdp        Windows. The app is started with WebView2 remote debugging on a
+//              local port and driven over the Chrome DevTools Protocol.
+//   webdriver  Linux. The app is driven through tauri-driver (WebKitWebDriver).
+//
+// For checking this script itself against an ordinary browser:
+//   --attach-cdp <port> --expect-platform browser
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -13,29 +20,20 @@ import { parseArgs } from 'node:util'
 const { values: options } = parseArgs({
   options: {
     app: { type: 'string' },
-    'native-driver': { type: 'string' },
+    driver: { type: 'string', default: process.platform === 'win32' ? 'cdp' : 'webdriver' },
     'expect-data-dir': { type: 'string' },
-    port: { type: 'string', default: '4444' },
+    'expect-platform': { type: 'string', default: 'desktop' },
+    'attach-cdp': { type: 'string' },
+    port: { type: 'string' },
   },
 })
-if (!options.app) throw new Error('--app is required')
-const application = resolve(options.app)
-if (!existsSync(application)) throw new Error(`Application not found: ${application}`)
-
-const base = `http://127.0.0.1:${options.port}`
-const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf'
-const sleep = ms => new Promise(done => setTimeout(done, ms))
-
-async function call(method, path, body) {
-  const response = await fetch(base + path, {
-    method,
-    headers: { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  const payload = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(`${method} ${path} -> ${response.status}: ${JSON.stringify(payload.value ?? payload)}`)
-  return payload.value
+const attachPort = options['attach-cdp']
+const application = options.app && resolve(options.app)
+if (!attachPort) {
+  if (!application) throw new Error('--app is required')
+  if (!existsSync(application)) throw new Error(`Application not found: ${application}`)
 }
+const sleep = ms => new Promise(done => setTimeout(done, ms))
 
 async function retry(description, action, timeoutMs = 60_000) {
   const deadline = Date.now() + timeoutMs
@@ -56,53 +54,148 @@ function check(condition, description) {
   console.log(`ok - ${description}`)
 }
 
-const driverArgs = ['--port', options.port]
-if (options['native-driver']) driverArgs.push('--native-driver', resolve(options['native-driver']))
-const driver = spawn('tauri-driver', driverArgs, { stdio: 'inherit' })
-driver.on('error', error => { console.error(`Could not start tauri-driver: ${error.message}`); process.exit(1) })
+/** Each driver returns `evaluate(expression)`, which resolves promises and returns JSON values, and `close()`. */
+async function startCdp() {
+  const port = attachPort ?? options.port ?? '9333'
+  let child
+  if (!attachPort) {
+    child = spawn(application, [], {
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        // Read by WebView2 when the app creates its webview. Local test use only.
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-allow-origins=*`,
+      },
+    })
+    child.on('error', error => { console.error(`Could not start the application: ${error.message}`); process.exit(1) })
+  }
+  try {
+    const target = await retry('no debuggable page appeared', async () => {
+      if (child && child.exitCode !== null) throw new Error(`the application exited with code ${child.exitCode}`)
+      const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
+      const page = targets.find(item => item.type === 'page' && item.webSocketDebuggerUrl && !item.url.startsWith('devtools:'))
+      if (!page) throw new Error(`no page among ${targets.length} targets`)
+      return page
+    })
+    console.log(`Attached to ${target.url}`)
+    const socket = new WebSocket(target.webSocketDebuggerUrl)
+    await new Promise((opened, failed) => {
+      socket.addEventListener('open', opened, { once: true })
+      socket.addEventListener('error', () => failed(new Error('could not open the DevTools connection')), { once: true })
+    })
+    let nextId = 1
+    const pending = new Map()
+    socket.addEventListener('message', event => {
+      const message = JSON.parse(event.data)
+      const waiter = pending.get(message.id)
+      if (!waiter) return
+      pending.delete(message.id)
+      if (message.error) waiter.reject(new Error(message.error.message))
+      else waiter.resolve(message.result)
+    })
+    const send = (method, params) => new Promise((resolveCall, reject) => {
+      const id = nextId++
+      pending.set(id, { resolve: resolveCall, reject })
+      socket.send(JSON.stringify({ id, method, params }))
+    })
+    return {
+      async evaluate(expression) {
+        const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+        if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
+        return result.value
+      },
+      async close() {
+        socket.close()
+        child?.kill()
+      },
+    }
+  } catch (error) {
+    child?.kill()
+    throw error
+  }
+}
 
-let session
+async function startWebDriver() {
+  const port = options.port ?? '4444'
+  const base = `http://127.0.0.1:${port}`
+  const call = async (method, path, body) => {
+    const response = await fetch(base + path, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(`${method} ${path} -> ${response.status}: ${JSON.stringify(payload.value ?? payload)}`)
+    return payload.value
+  }
+  const driver = spawn('tauri-driver', ['--port', port], { stdio: 'inherit' })
+  driver.on('error', error => { console.error(`Could not start tauri-driver: ${error.message}`); process.exit(1) })
+  try {
+    await retry('tauri-driver did not start', () => call('GET', '/status'), 30_000)
+    const created = await call('POST', '/session', {
+      capabilities: { alwaysMatch: { browserName: 'wry', 'tauri:options': { application } } },
+    })
+    const session = `/session/${created.sessionId}`
+    return {
+      async evaluate(expression) {
+        const outcome = await call('POST', `${session}/execute/async`, {
+          script: `const done = arguments[arguments.length - 1];
+            try { Promise.resolve(${expression}).then(value => done({ value }), error => done({ error: String(error) })) }
+            catch (error) { done({ error: String(error) }) }`,
+          args: [],
+        })
+        if (outcome.error !== undefined) throw new Error(outcome.error)
+        return outcome.value
+      },
+      async close() {
+        await call('DELETE', session).catch(error => console.error(`Could not close the session: ${error.message}`))
+        driver.kill()
+      },
+    }
+  } catch (error) {
+    driver.kill()
+    throw error
+  }
+}
+
+if (options.driver !== 'cdp' && options.driver !== 'webdriver') throw new Error(`Unknown driver: ${options.driver}`)
+const page = await (options.driver === 'cdp' || attachPort ? startCdp() : startWebDriver())
 try {
-  await retry('tauri-driver did not start', () => call('GET', '/status'), 30_000)
-  const created = await call('POST', '/session', {
-    capabilities: { alwaysMatch: { browserName: 'wry', 'tauri:options': { application } } },
+  const text = selector => page.evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? null`)
+  const expectedPlatform = options['expect-platform']
+
+  await retry('the pattern canvas did not render', async () => {
+    if (!await page.evaluate('document.querySelector(\'canvas[aria-label="Pattern canvas"]\') !== null')) throw new Error('no canvas yet')
   })
-  session = `/session/${created.sessionId}`
-  const find = async selector => (await call('POST', `${session}/element`, { using: 'css selector', value: selector }))[ELEMENT]
-  const text = async selector => call('GET', `${session}/element/${await find(selector)}/text`)
-  const run = script => call('POST', `${session}/execute/sync`, { script, args: [] })
-
-  await retry('the pattern canvas did not render', () => find('canvas[aria-label="Pattern canvas"]'))
   check(true, 'the editor canvas rendered')
-  check(await run('return document.querySelector(".app").dataset.platform') === 'desktop', 'the desktop platform layer is active')
-  check((await run('const c = document.querySelector("canvas"); return c.width * c.height')) > 0, 'the canvas has a drawing surface')
-  check((await text('.status span:nth-child(3)')) === '1 colors', 'a new pattern starts with one colour')
+  check(await page.evaluate('document.querySelector(".app").dataset.platform') === expectedPlatform, `the ${expectedPlatform} platform layer is active`)
+  check(await page.evaluate('(() => { const c = document.querySelector("canvas"); return c.width * c.height })()') > 0, 'the canvas has a drawing surface')
+  const colors = await text('.status span:nth-child(3)')
+  const count = Number.parseInt(colors, 10)
+  check(Number.isInteger(count) && count >= 1, `the status bar shows the palette (${colors})`)
 
-  await call('POST', `${session}/element/${await find('.panel-title button')}/click`, {})
+  await page.evaluate('document.querySelector(".panel-title button").click()')
   await retry('adding a colour did not update the status bar', async () => {
-    if (await text('.status span:nth-child(3)') !== '2 colors') throw new Error('still one colour')
+    if (await text('.status span:nth-child(3)') !== `${count + 1} colors`) throw new Error('colour count unchanged')
   }, 10_000)
   check(true, 'the editor responds to input')
-  check((await text('.save-state')) === 'Unsaved changes', 'the edit is tracked as unsaved')
+  check(await text('.save-state') === 'Unsaved changes', 'the edit is tracked as unsaved')
 
-  // Reach the native side without opening a dialog: invalid input must be rejected by the command itself.
-  const rejection = await call('POST', `${session}/execute/async`, {
-    script: `const done = arguments[arguments.length - 1];
-      window.__TAURI_INTERNALS__.invoke('save_file', new Uint8Array([1]), { headers: {
-        'x-suggested-name': 'smoke.txt', 'x-filter-name': 'Text', 'x-extensions': '../bad' } })
-        .then(() => done('unexpectedly accepted'), error => done(String(error)))`,
-    args: [],
-  })
-  check(rejection === 'invalid file extension', `the native save command is reachable and validates input (${rejection})`)
+  if (expectedPlatform === 'desktop') {
+    // Reach the native side without opening a dialog: invalid input must be rejected by the command itself.
+    const rejection = await page.evaluate(`window.__TAURI_INTERNALS__.invoke('save_file', new Uint8Array([1]), { headers: {
+      'x-suggested-name': 'smoke.txt', 'x-filter-name': 'Text', 'x-extensions': '../bad' } })
+      .then(() => 'unexpectedly accepted', error => String(error))`)
+    check(rejection === 'invalid file extension', `the native save command is reachable and validates input (${rejection})`)
+  }
 
-  // Recovery is written 500 ms after a change; give it time before the app is killed.
+  // Recovery is written 500 ms after a change; give it time before the app is closed.
   await retry('recovery was not written', async () => {
-    if (!await run('return localStorage.getItem("knotcanvas-recovery-v1") !== null')) throw new Error('no recovery yet')
+    if (!await page.evaluate('localStorage.getItem("knotcanvas-recovery-v1") !== null')) throw new Error('no recovery yet')
   }, 10_000)
   check(true, 'recovery data was written to local storage')
 } finally {
-  if (session) await call('DELETE', session).catch(error => console.error(`Could not close the session: ${error.message}`))
-  driver.kill()
+  await page.close()
 }
 
 if (options['expect-data-dir']) {

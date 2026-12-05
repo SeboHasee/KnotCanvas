@@ -2,14 +2,14 @@
 
 ## Current status
 
-As of the first Windows CI run (4 December 2026):
+As of the Windows CI run of 4 December 2026, 23:44 UTC:
 
-- **Passed on the Windows runner:** Rust format, lint and unit tests; installer and portable ZIP build; silent install; executable, uninstaller and Start menu shortcut present.
-- **Failed:** the WebDriver launch check. `msedgedriver` started the installed application but could not attach to its WebView2 (`DevToolsActivePort file doesn't exist`). The cause is not known. It may be the test harness, or the application may not be starting correctly on Windows.
-- **Not yet run on Windows:** the plain launch check, the screenshots and the portable-mode checks. They were added after that run, and the following run was waiting for workflow approval.
-- **Passed on Linux only:** the same WebDriver checks against a Linux build, in normal and portable mode.
+- **Passed on the Windows runner:** Rust format, lint and unit tests; installer and portable ZIP build; silent install; executable, uninstaller and Start menu shortcut present; **the installed application starts**, shows a window titled "KnotCanvas", stays running and initialises WebView2 in the user profile.
+- **Failed:** the in-app editor check. It used `tauri-driver` with `msedgedriver`, which could not attach to the application's WebView2 (`DevToolsActivePort file doesn't exist`) in two runs, although the application itself was running. That harness has been replaced on Windows by a direct DevTools-protocol connection.
+- **Not yet confirmed on Windows:** that the editor renders and responds inside the window, the native save command, portable mode, and silent uninstall. The replacement check has been verified against a browser but has not yet run on Windows.
+- **Passed on Linux:** the editor checks against a Linux build, in normal and portable mode.
 
-Until a Windows run is green, do not assume the application starts on Windows. The release workflow will not publish while the smoke test fails. When a run fails, the `smoke-diagnostics` artifact holds screenshots and process lists from the runner.
+The release workflow will not publish while the smoke test fails. When a run fails, the `smoke-diagnostics` artifact holds screenshots and process lists from the runner.
 
 ## What is built
 
@@ -25,7 +25,7 @@ MSI is deferred past 1.0.
 
 ## How to get a build
 
-- **Every push:** the CI workflow runs the Windows build and smoke test. The files are attached to the workflow run as an artifact named `KnotCanvas-<version>-windows-x64` (Actions tab → the run → Artifacts). Artifacts expire and need a GitHub login.
+- **Every pull-request commit:** the CI workflow runs the Windows build and smoke test. Runs started by the coding agent wait for approval in the Actions tab. The files are attached to the workflow run as an artifact named `KnotCanvas-<version>-windows-x64` (Actions tab → the run → Artifacts). Artifacts expire and need a GitHub login.
 - **A release:** push a tag that matches the version, for example `v0.1.0`, or run **Windows release** manually from the Actions tab. The workflow builds, smoke-tests, verifies the checksums and publishes a GitHub pre-release. It refuses to overwrite an existing release.
 
 The manual **Run workflow** button only appears once the workflow file is on the repository's default branch. Pushing a tag works from any branch.
@@ -56,9 +56,10 @@ Two different keys exist and must not be confused:
 `scripts/smoke-test-windows.ps1` runs on the runner after every build:
 
 1. Silent install; the executable, uninstaller and Start menu shortcut exist.
-2. Launch through WebDriver (`tauri-driver` with a matching `msedgedriver`): the canvas renders, the desktop platform layer is active, adding a colour updates the UI, the native save command is reachable and rejects invalid input, recovery is written.
-3. Silent uninstall; the executable is gone.
-4. Portable ZIP: same WebDriver checks; data appears in `KnotCanvasData` and nothing appears in the user profile.
+2. Plain launch: the process stays running and WebView2 data appears in the user profile.
+3. Editor check over the DevTools protocol (the app is started with WebView2 remote debugging on a local port, for the test only): the canvas renders, the desktop platform layer is active, adding a colour updates the UI, the native save command is reachable and rejects invalid input, recovery is written.
+4. Silent uninstall; the executable is gone.
+5. Portable ZIP: the same launch and editor checks; data appears in `KnotCanvasData` and nothing appears in the user profile.
 
 What it does not cover: native Save and Open dialogs, the unsaved-changes prompt on close, printing, the WebView2 bootstrapper (runners already have WebView2), Windows 10, SmartScreen, and the two start-up error messages.
 
@@ -92,7 +93,6 @@ Separately, in a clean Windows VM **without** WebView2:
 
 - Unsigned.
 - Save always asks for a location; there is no save-in-place, autosave to file, or recent-files list yet (M2).
-- The project format is still version-1 JSON.
 - Recovery is the webview's local storage, not a crash-safe journal.
 - Confirmation prompts use the webview's built-in dialogs.
 - No file association for `.knotcanvas`.

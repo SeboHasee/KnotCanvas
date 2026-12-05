@@ -38,20 +38,22 @@ You do not need any of this to use KnotCanvas on Windows; download a build inste
 
 1. Set width and height and choose **New blank pattern**, or choose an image and convert it with the dimensions, palette and dithering options.
 2. Select or add a palette color; use Brush, Fill or Pick on the canvas. Undo and redo are available during the session.
-3. Use **Save project** to write a `.knotcanvas` file: a download in the browser, a Windows save dialog in the desktop application. This is versioned JSON, **not a ZIP archive**. Open it later using **Open project**.
-4. Export SVG, CSV or PNG, or use **Print / PDF** for the browser's print dialog. PDF depends on the browser's print-to-PDF capability; it is not a professional PDF export.
+3. Use **Save project** to write a `.knotcanvas` file: a download in the browser, a Windows save dialog in the desktop application. The file is a small ZIP archive ([format](docs/PROJECT_FORMAT.md)). Open it later using **Open project**; older JSON project files still open and are converted when you save.
+4. In **Construction**, choose whether the base strings run top-to-bottom or left-to-right of the design and which edge you start knotting from. A bracelet drawn 40 cells long and 9 cells high is then 9 base strings and 40 knot rows.
+5. Export SVG, CSV or PNG, or use **Print / PDF** for the browser's print dialog. PDF depends on the browser's print-to-PDF capability; it is not a professional PDF export.
 
 The app attempts local-storage recovery, but it depends on the browser profile (or, on the desktop, the application's webview data folder) and its storage policy; it is not a backup. Keep saved project files. Image and project processing occurs locally; there is no application backend or upload implementation in this repository. In a browser, browser behavior, extensions and hosting still affect privacy.
 
-The editor limits new patterns, image conversions, opened projects and recovery to 4,096 cells per axis and 250,000 cells total. Project serialization, SVG and CSV also limit total cells, but do not impose the editor's per-axis limit. Changes are checked by serialization before application; this runs on the main thread and can slow large edits. Other project and browser storage limits still apply; see the [product specification](docs/PRODUCT_SPECIFICATION.md). Color runs describe visible grid colors, not complete working-thread or physical knotting instructions.
+The editor limits new patterns, image conversions, opened projects and recovery to 4,096 cells per axis and 250,000 cells total. Project serialization, SVG and CSV also limit total cells, but do not impose the editor's per-axis limit. Renames, palette edits and whole-pattern replacements are checked against these limits before they are applied. Other project and browser storage limits still apply; see the [product specification](docs/PRODUCT_SPECIFICATION.md). Color runs describe visible grid colors, not complete working-thread or physical knotting instructions.
 
-Existing version-1 files can be valid project data yet be rejected by the editor if either axis exceeds 4,096 cells. Oversized recovery is retained and automatic recovery writes are blocked until the user explicitly chooses to replace it. Supporting wider or taller patterns in the editor would require future work such as a tiled canvas.
+Existing project files can be valid project data yet be rejected by the editor if either axis exceeds 4,096 cells. Oversized recovery is retained and automatic recovery writes are blocked until the user explicitly chooses to replace it. Supporting wider or taller patterns in the editor would require future work such as a tiled canvas.
 
 ## Documentation
 
 - [Development and release plan](Plan.md)
 - [Product specification](docs/PRODUCT_SPECIFICATION.md)
-- [Architecture and project format](docs/ARCHITECTURE.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Project file format](docs/PROJECT_FORMAT.md)
 - [Alpha pattern engine](docs/ALPHA_PATTERN_ENGINE.md)
 - [Construction model (draft specification)](docs/CONSTRUCTION_MODEL.md)
 - [Windows release](docs/WINDOWS_RELEASE.md)

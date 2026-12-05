@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import { knottingView } from './engine/construction'
 import { calculateMaterials } from './engine/pattern'
 import { CanvasToolbar } from './components/CanvasToolbar'
 import { Inspector } from './components/Inspector'
@@ -36,7 +37,11 @@ function App() {
     return () => window.removeEventListener('keydown', keydown)
   }, [openProject, redo, save, setTool, undo, zoomBy])
 
-  const materials = calculateMaterials(editor.pattern)
+  // Counts follow the pattern as it is knotted, not as it is drawn.
+  const materials = useMemo(
+    () => calculateMaterials(knottingView(editor.pattern, editor.construction)),
+    [editor.pattern, editor.construction],
+  )
 
   return <div className="app" data-platform={platform.kind}>
     <TopBar editor={editor} />

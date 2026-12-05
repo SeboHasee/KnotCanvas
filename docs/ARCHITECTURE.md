@@ -36,15 +36,20 @@ The mostly browser-independent TypeScript engine is split into:
 | --- | --- |
 | `src/engine/pattern.ts` | Pattern validation, row traversal, run generation, reconstruction and material counts. |
 | `src/engine/conversion.ts` | RGBA sampling, alpha compositing, quantization and dithering to palette IDs. |
-| `src/engine/project.ts` | Versioned JSON parsing/serialization and SVG/CSV export. |
+| `src/engine/project.ts` | Version 1 JSON parsing/serialization (still used for recovery and edit validation) and SVG/CSV export. |
+| `src/engine/projectFile.ts` | Project files: writes version 2, reads version 1 or 2 by content. See [PROJECT_FORMAT.md](PROJECT_FORMAT.md). |
+| `src/engine/zip.ts` | Dependency-free ZIP reader/writer with entry-count, size and path limits. |
+| `src/engine/construction.ts` | Construction settings and the mapping between knot positions and design cells. |
 
-`PatternCanvas` draws the grid onto a canvas and uses pointer coordinates to paint, flood-fill or sample cells. The brush rasterizes a line between sampled pointer cells; painting a continuous stroke normally creates one undo history entry. Before applying a candidate pattern update, the UI calls `serializeProject` and rejects failures, preventing edits that violate project serialization constraints. This per-change validation and serialization runs on the main thread and may slow editing large patterns; drawing and cell-array work also run there. Undo/redo uses in-memory snapshots.
+`PatternCanvas` draws the grid onto a canvas and uses pointer coordinates to paint, flood-fill or sample cells. The brush rasterizes a line between sampled pointer cells; painting a continuous stroke normally creates one undo history entry. Renaming, palette edits and whole-pattern replacements (new, open, convert) are checked with `serializeProject` before they are applied, and rejected if they break a project limit. Brush and fill edits skip that check: they only rearrange palette IDs the pattern already uses, so they cannot break a limit. Each paint sample still copies the cell array, and drawing runs on the main thread. Undo/redo uses in-memory snapshots.
 
 ## Data flow and format
 
 A pattern has an ID, name, positive integer width and height, a row-major `cells` array of palette IDs, palette entries (`id`, `name`, `hex`), and a `startingDirection` of `forward` or `backward`. The engine validates unique IDs, hex colors and references. When adding a palette color, the UI chooses the first unused short sequential ID of the form `color-N`. Coordinates inside the engine are zero-based; the UI and CSV display one-based positions.
 
-Save serializes a strict object shaped as `{ "version": 1, "pattern": ... }` and hands it to the platform with a `.knotcanvas` extension: a download in the browser, a native save dialog on the desktop. **It is JSON, not ZIP**, and does not embed the original image, undo history or other assets. Open rejects unknown versions, extra object keys, malformed data and excessive sizes. There is no migration implementation.
+Save encodes the pattern and its construction settings as a version 2 project file, a ZIP archive described in [PROJECT_FORMAT.md](PROJECT_FORMAT.md), and hands it to the platform: a download in the browser, a native save dialog on the desktop. It does not embed the original image or undo history. Open accepts version 1 JSON or version 2 ZIP, detected by content, and rejects unknown versions, unknown required features, malformed data and excessive sizes. Version 1 is migrated in memory.
+
+Construction settings (base-string axis, starting edge) are part of the undoable document together with the pattern. Counts and the colour-run view are computed on the pattern as knotted (`knottingView`), not as drawn.
 
 The editor permits up to 4,096 cells per axis and 250,000 total when creating, converting, opening or recovering a pattern. The project layer enforces the total-cell limit but does not impose the editor's per-axis limit. The palette Add button is disabled at the project layer's 4,096-color limit. The project layer also limits text fields to 256 UTF-16 code units and the JSON string to 8 × 1024 × 1024 UTF-16 code units. The UI bounds project and color name inputs at 256 and truncates image-derived names. Open first checks a 24 MiB byte limit, then the parser applies the 8 Mi code-unit limit. Serialization, SVG and CSV share pattern validation. Save and all exports catch and report errors in the status bar.
 
@@ -60,4 +65,4 @@ The app processes chosen files locally and contains no implemented network uploa
 
 ## Next steps
 
-See [Plan.md](../Plan.md). The next architectural change is M2: typed cell arrays, diff-based history, removal of the per-edit serialization check, and the ZIP project format.
+See [Plan.md](../Plan.md). The remaining M2 changes are typed cell arrays in memory, diff-based history, save in place, autosave, recent files and a crash-safe recovery journal.
