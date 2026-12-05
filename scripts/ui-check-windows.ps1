@@ -21,6 +21,7 @@ $Descendants = [System.Windows.Automation.TreeScope]::Descendants
 $App = (Resolve-Path $App).Path
 $script:process = $null
 $script:window = $null
+$script:confirmationCandidates = @()
 
 function Check($Condition, $Message) {
   if (-not $Condition) { throw "FAILED: $Message" }
@@ -133,10 +134,30 @@ function Answer-Confirmation($Button) {
     $candidate = Find-Dialog
     if ($candidate -and $candidate.FindFirst($Descendants, (Property $Automation::NameProperty $message))) { return $candidate }
   } 20
-  $target = Wait-For "the $Button button of the confirmation" {
-    $dialog.FindFirst($Descendants, (Property $Automation::NameProperty $Button))
+  $target = Wait-For "an actionable $Button button of the confirmation" {
+    $script:confirmationCandidates = @()
+    foreach ($element in $dialog.FindAll($Descendants, (Property $Automation::NameProperty $Button))) {
+      try {
+        $type = $element.Current.ControlType
+        $pattern = $null
+        $invoke = $element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)
+        $legacy = $null
+        $hasLegacy = $element.TryGetCurrentPattern([System.Windows.Automation.LegacyIAccessiblePattern]::Pattern, [ref]$legacy)
+        $script:confirmationCandidates += "name=[$($element.Current.Name)] type=[$($type.ProgrammaticName)] class=[$($element.Current.ClassName)] id=[$($element.Current.AutomationId)] invoke=$invoke legacy=$hasLegacy"
+        if ($type -eq [System.Windows.Automation.ControlType]::Button -and ($invoke -or $hasLegacy)) {
+          return $element
+        }
+      } catch {
+        $script:confirmationCandidates += "unavailable: $_"
+      }
+    }
   } 10
-  $target.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  $pattern = $null
+  if ($target.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+    $pattern.Invoke()
+  } else {
+    $target.GetCurrentPattern([System.Windows.Automation.LegacyIAccessiblePattern]::Pattern).DoDefaultAction()
+  }
   Wait-For 'the confirmation to close' {
     $candidate = Find-Dialog
     -not ((Find-Named $message) -or ($candidate -and $candidate.FindFirst($Descendants, (Property $Automation::NameProperty $message))))
@@ -255,6 +276,7 @@ try {
     if (Update-Window) {
       Write-Host "UI Automation root: $($script:window.Current.Name); class: $($script:window.Current.ClassName); process: $($script:window.Current.ProcessId)"
       Write-Host "Accessible names: $((Get-Names | Select-Object -First 80) -join ' | ')"
+      if ($script:confirmationCandidates) { Write-Host "Confirmation candidates: $($script:confirmationCandidates -join ' | ')" }
     }
   } catch { Write-Host "Could not inspect the application window: $_" }
   exit 1
