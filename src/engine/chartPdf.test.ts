@@ -42,6 +42,9 @@ async function read(bytes: Uint8Array) {
 test('text is measured and encoded for the built-in fonts', () => {
   assert.equal(textWidth('100', 'regular', 10), 16.68)
   assert.equal(textWidth('W', 'bold', 10), 9.44)
+  assert.ok(Math.abs(textWidth('mill', 'regular', 10) - 14.99) < 1e-9)
+  // A character outside the table is measured at the widest any character can be.
+  assert.equal(textWidth('結', 'regular', 10), 10)
   assert.equal(pdfString('a(b)\\c'), '(a\\(b\\)\\\\c)')
   assert.equal(pdfString('é·×–'), '(\\351\\267\\327\\226)')
   assert.equal(pdfString('結び'), '(??)')
@@ -54,7 +57,7 @@ test('charts of every shape are written as exactly one page', async () => {
     assert.equal(pdf.pages, 1, `${width} × ${height}`)
     assert.equal(pdf.count, 1)
     assert.ok(pdf.file.startsWith('%PDF-1.4') && pdf.file.endsWith('%%EOF\n'))
-    const layout = layoutChartPdf(chart, true)
+    const layout = drawChartPage(chart, options()).layout
     assert.ok(Math.abs(pdf.width - layout.page.width) < .01 && Math.abs(pdf.height - layout.page.height) < .01)
     assert.ok(pdf.width <= MAX_PAGE_MM + .01 && pdf.height <= MAX_PAGE_MM + .01, `${width} × ${height} page size`)
     // The whole grid and its numbers lie inside the page.
@@ -147,6 +150,21 @@ test('line layers and codes are drawn only when asked for', () => {
   assert.equal(strokes({ mode: 'color' }).codes, 0)
   assert.equal(strokes({ mode: 'colorCodes' }).codes, chart.used[0].count)
   assert.equal(strokes({ mode: 'codes' }).codes, chart.used[0].count)
+})
+
+test('a narrow chart gets a page wide enough for every line of text', () => {
+  const chart = buildChart(pattern(5, 40), DEFAULT_CONSTRUCTION)
+  const labels = { title: 'Counted working chart', facts: 'f'.repeat(120), axes: 'Work the rows downwards. '.repeat(8), key: 'Color key', footer: 'm'.repeat(150) }
+  for (const key of [true, false]) {
+    for (const name of ['Short', 'W'.repeat(200)]) {
+      const { layout } = drawChartPage(chart, options({ key, name, labels }))
+      const lines: [string, 'regular' | 'bold', number][] = [
+        [`${labels.title} · ${name}`.slice(0, 89), 'bold', 5], [labels.facts, 'regular', 2.9], [labels.axes, 'regular', 2.9], [labels.footer, 'regular', 2.6],
+      ]
+      for (const [line, font, size] of lines) assert.ok(10 + textWidth(line, font, size) <= layout.page.width - 10 + 1e-6, `${line.slice(0, 12)} key ${key}`)
+      assert.ok(layout.page.width <= MAX_PAGE_MM)
+    }
+  }
 })
 
 test('the colour key shares the page with the chart and can be left out', () => {

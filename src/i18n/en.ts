@@ -259,7 +259,7 @@ export const en = {
   'print.tooMany': 'Some pages are left out because they would need more than {max} sheets. Use a smaller knot size or larger paper.',
   'print.total': '{pages} pages in total',
   'print.print': 'Print / Save as PDF',
-  'print.close': 'Close',
+  'print.close': 'Close preview',
   'print.scaleHint': 'In the print dialog choose the paper shown here and scale 100% or "Actual size". No margins are needed; the pages have their own.',
   'print.empty': 'Nothing is selected to print.',
   'print.footer': 'KnotCanvas · {name} · visible color runs, not verified knotting instructions',

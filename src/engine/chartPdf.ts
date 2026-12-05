@@ -4,7 +4,7 @@
  * large as the chart needs, so nothing is split, repeated or shrunk to fit paper.
  */
 import type { Chart, ChartColor, ChartMode } from './chart.ts';
-import { MAX_PAGE_MM, PdfPage, writePdf } from './pdf.ts';
+import { MAX_PAGE_MM, PdfPage, textWidth, writePdf } from './pdf.ts';
 import { lineWeight, rulerLabels } from '../editor/rulers.ts';
 
 /** Size of one knot on the page unless the chart is too large for a page at that size. */
@@ -34,7 +34,8 @@ export type ChartPdfLayout = {
   key: { x: number; y: number; columns: number; perColumn: number } | null;
 };
 
-export function layoutChartPdf(chart: Chart, key: boolean): ChartPdfLayout {
+/** `textWidth` is the width of the longest line of text on the page, which the page is never narrower than. */
+export function layoutChartPdf(chart: Chart, key: boolean, textWidth = 0): ChartPdfLayout {
   const fixedHeight = 2 * MARGIN + HEADER + 2 * RULER.end + FOOTER;
   const fixedWidth = 2 * MARGIN + 2 * RULER.side;
   const colors = key ? chart.used.length : 0;
@@ -59,8 +60,8 @@ export function layoutChartPdf(chart: Chart, key: boolean): ChartPdfLayout {
   return {
     cell,
     page: {
-      // Never narrower than the lines of text at the top and bottom need.
-      width: Math.max(200, fixedWidth + width + keyWidth),
+      // A narrow chart gets a page wide enough for the lines of text above and below it.
+      width: Math.max(2 * MARGIN + textWidth, fixedWidth + width + keyWidth),
       height: fixedHeight + Math.max(height, keyHeight - 2 * RULER.end),
     },
     grid,
@@ -85,7 +86,11 @@ function drawKey(page: PdfPage, colors: readonly ChartColor[], layout: NonNullab
 
 /** Draw the chart. Separate from writing the file so the drawing can be checked on its own. */
 export function drawChartPage(chart: Chart, options: ChartPdfOptions): { page: PdfPage; layout: ChartPdfLayout } {
-  const layout = layoutChartPdf(chart, options.key);
+  const title = clip(`${options.labels.title} · ${options.name}`, 90);
+  const footer = clip(options.labels.footer, 150);
+  const layout = layoutChartPdf(chart, options.key, Math.max(
+    textWidth(title, 'bold', 5), textWidth(options.labels.facts, 'regular', 2.9), textWidth(options.labels.axes, 'regular', 2.9), textWidth(footer, 'regular', 2.6),
+  ));
   const { cell, grid } = layout;
   const page = new PdfPage(layout.page.width, layout.page.height);
   const { baseStrings, knotRows } = chart;
@@ -95,7 +100,7 @@ export function drawChartPage(chart: Chart, options: ChartPdfOptions): { page: P
   const codes = options.mode !== 'color';
   const scale = cell / PDF_CELL_MM;
 
-  page.text(MARGIN, MARGIN + 5, clip(`${options.labels.title} · ${options.name}`, 90), 'bold', 5);
+  page.text(MARGIN, MARGIN + 5, title, 'bold', 5);
   page.text(MARGIN, MARGIN + 10.5, options.labels.facts, 'regular', 2.9);
   page.text(MARGIN, MARGIN + 15, options.labels.axes, 'regular', 2.9);
 
@@ -157,7 +162,7 @@ export function drawChartPage(chart: Chart, options: ChartPdfOptions): { page: P
   page.circle(grid.x + (startString + .5) * cell, grid.y - 4.9, .9, BLACK);
 
   if (layout.key) drawKey(page, chart.used, layout.key, options.labels.key);
-  page.text(MARGIN, layout.page.height - MARGIN - 1, clip(options.labels.footer, 150), 'regular', 2.6, '#444444');
+  page.text(MARGIN, layout.page.height - MARGIN - 1, footer, 'regular', 2.6, '#444444');
   return { page, layout };
 }
 

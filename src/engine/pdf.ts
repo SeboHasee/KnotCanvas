@@ -11,22 +11,34 @@ const POINTS_PER_MM = 72 / 25.4;
 export type PdfFont = 'regular' | 'bold';
 export type TextAlign = 'left' | 'center' | 'right';
 
-// Advance widths in thousandths of the font size, from the Adobe font metrics. Digits are 556 in both fonts.
-const CAPS_BOLD = [722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611];
-const CAPS_REGULAR = [667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611];
+// Advance widths of the characters from space to tilde, in thousandths of the font size, from the Adobe font metrics.
+const WIDTHS: Record<PdfFont, readonly number[]> = {
+  regular: [
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+    556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+    1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+    667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+    333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
+    556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+  ],
+  bold: [
+    278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278,
+    556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611,
+    975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778,
+    667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556,
+    333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611,
+    611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
+  ],
+};
+/** No character of these fonts is wider than this. Used for the ones not in the table, so a measured line is never too short. */
+const WIDEST = 1000;
 
-/**
- * Width of `text` at `size`. Exact for digits, capital letters, spaces, commas and
- * full stops, which is what gets centred or right-aligned; an average for the rest.
- */
+/** Width of `text` at `size`. Exact for the characters from space to tilde; an upper limit for the rest. */
 export function textWidth(text: string, font: PdfFont, size: number): number {
   let width = 0;
   for (const char of text) {
     const code = char.codePointAt(0)!;
-    if (code >= 48 && code <= 57) width += 556;
-    else if (code >= 65 && code <= 90) width += (font === 'bold' ? CAPS_BOLD : CAPS_REGULAR)[code - 65];
-    else if (char === ' ' || char === ',' || char === '.') width += 278;
-    else width += font === 'bold' ? 580 : 530;
+    width += code >= 32 && code <= 126 ? WIDTHS[font][code - 32] : WIDEST;
   }
   return width / 1000 * size;
 }

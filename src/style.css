@@ -39,5 +39,5 @@
 .viewer-row{display:flex;align-items:center;gap:6px;margin-left:10px}.viewer-row label{display:flex;align-items:center;gap:6px;white-space:nowrap}.viewer-row input{width:86px;margin:0!important;padding:6px 8px}.viewer-info{margin-left:auto;color:#a3a3b2;font-size:11px}
 .viewer-area{flex:1;min-height:0;position:relative;overflow:hidden}.viewer-area canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}.viewer-area canvas:active{cursor:grabbing}
 .png-preview{flex:1;min-width:0;display:flex;flex-direction:column;padding:16px 22px;background:#2a2a33;overflow:auto}.png-preview h4{margin:6px 0 8px;font-size:12px;color:#c9c9d8}.png-whole{flex:1;min-height:160px;display:flex;align-items:center;justify-content:center}.png-whole canvas,.png-detail canvas{box-shadow:0 6px 24px #0008;background:#fff}.png-detail{flex:none;height:268px;overflow:hidden}.png-detail canvas{image-rendering:pixelated}
-.sheet-chart{display:block;margin:0 auto}
+.sheet-note{overflow:hidden;flex:none}.sheet-note .not-to-scale{margin:1mm 0 0}.sheet-chart{display:block;margin:0 auto}
 @media print{.chart-viewer,.png-preview{display:none!important}}

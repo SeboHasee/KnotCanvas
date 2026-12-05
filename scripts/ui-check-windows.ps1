@@ -290,10 +290,10 @@ try {
   Wait-For 'the adjustment to finish' { Find-NameLike 'Image adjustment finished*' } 30 | Out-Null
   Check (-not ((Get-Names) -contains '1 colors')) 'the pattern is kept after the adjustment is finished'
 
-  # The print preview lays out the numbered working chart; nothing is sent to a printer.
-  Invoke-Button 'Print preview'
-  Wait-For 'the print preview' { Find-NameLike 'Counted working chart*sheet 1 of*' } 30 | Out-Null
-  Check ((Get-Names) -contains 'Pattern overview') 'the print preview shows the overview and the counted working chart'
+  # The chart opens as one connected working chart; nothing is written or sent to a printer.
+  Invoke-Button 'Chart, print and PDF'
+  Wait-For 'the connected chart' { Find-Named 'Save one-page chart PDF' } 30 | Out-Null
+  Check ((Get-Names) -contains 'Save row checklist (text)') 'the chart opens as one connected chart with its one-page PDF and row checklist'
   Invoke-Button 'Close preview'
   Wait-For 'the print preview to close' { -not ((Get-Names) -contains 'Close preview') } 15 | Out-Null
   # Let the log batch reach the file before the process is stopped.

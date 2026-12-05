@@ -59,6 +59,8 @@ const NOTE_GAP_MM = 2.5
 const BODY_PAD_MM = 1.5
 /** Height of the measurement bar and its instruction on a swatch-scaled sheet. */
 const MEASURE_MM = 12
+/** Height of the explanation above the chart on the one-sheet print: up to three lines and the not-to-scale line. */
+const ONE_SHEET_NOTE_MM = 22
 const KEY_ROW_MM = 8
 const CHECK_LINE_MM = 5.2
 const CHECK_CHAR_MM = 1.7
@@ -317,8 +319,8 @@ function OneSheetPreview({ editor, options, set, head }: ModeProps) {
     const page = pageSize(setup)
     const grid = chartGrid(chart, 'maker')
     const gutter = imageGutter(grid.rows, true)
-    // Two lines of explanation sit above the chart.
-    const area = { width: (page.width - 2 * SHEET.margin) * PX_PER_MM, height: (page.height - 2 * SHEET.margin - SHEET.header - SHEET.footer - 14) * PX_PER_MM }
+    // The lines of explanation above the chart have a box of fixed height, so the chart's space is known.
+    const area = { width: (page.width - 2 * SHEET.margin) * PX_PER_MM, height: (page.height - 2 * SHEET.margin - SHEET.header - SHEET.footer - BODY_PAD_MM - ONE_SHEET_NOTE_MM - 1) * PX_PER_MM }
     const cell = Math.min(MAX_CELL_MM * PX_PER_MM, fitCell(grid.columns, grid.rows, {
       width: area.width - gutter.left - gutter.right, height: area.height - gutter.top - gutter.bottom,
     }))
@@ -350,8 +352,10 @@ function OneSheetPreview({ editor, options, set, head }: ModeProps) {
     </aside>
     <div className="print-pages">
       <Sheet setup={setup} title={t('sheet.title')} name={pattern.name} page={1} pages={1}>
-        <p className="sheet-range">{t('sheet.facts', { baseStrings: chart.baseStrings, knotRows: chart.knotRows, size })} {t('print.arrows')}</p>
-        <p className="not-to-scale">{t('sheet.notToScale')}</p>
+        <div className="sheet-note" style={{ height: `${ONE_SHEET_NOTE_MM}mm` }}>
+          <p className="sheet-range">{t('sheet.facts', { baseStrings: chart.baseStrings, knotRows: chart.knotRows, size })} {t('print.arrows')}</p>
+          <p className="not-to-scale">{t('sheet.notToScale')}</p>
+        </div>
         <img className="sheet-chart" src={fitted.image} alt={t('sheet.alt', { name: pattern.name })} style={{ width: `${number(fitted.width)}mm`, height: `${number(fitted.height)}mm` }} />
       </Sheet>
     </div>

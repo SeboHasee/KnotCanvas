@@ -30,10 +30,13 @@ On screen, codes are drawn when a knot is at least 11 pixels wide; below that a 
 ## On the canvas
 
 - **Numbers**: rulers along the top (design columns) and the left (design rows). They stay in place while the pattern is scrolled. Labels are thinned as knots get smaller so they never overlap; the first and last positions are always labelled.
-- **Grid**: a light line per knot, a stronger line after every fifth and a strong line after every tenth.
+- **Knot lines**: a fine line around every knot. On by default.
+- **Counting lines (5 / 10)**: a stronger line after every fifth knot and a heavier one after every tenth. Off by default.
+- The two kinds of lines and the numbers are switched separately; every combination works, in colour and in **Codes only**. With counting lines alone the pattern shows blocks of five without an outline around each knot. With both off and numbers on, the picture is uninterrupted and can still be counted from the edges.
+- These choices and the way knots are shown are remembered on this computer, apart from the project. Changing one is not an edit: it does not mark the project as changed and is not an undo step.
 - **Fit** shows the whole pattern; **100%** is the editing size; **+** and **−** step from whichever is showing. Choosing an image switches to **Fit**, and finishing the adjustment keeps the view as it is.
 - **Overview**: when the pattern is larger than the window, a small picture of the whole pattern appears in the corner with the visible part outlined.
-- Numbers, codes, heavy lines and guide marks are drawn on a separate layer above the pattern. They do not move the knots under the pointer and are not part of the PNG, SVG or CSV exports.
+- Numbers, codes, heavy lines and guide marks are drawn on a separate layer above the pattern. They do not move the knots under the pointer. The SVG and CSV exports and the artwork PNG never contain them; the chart PNG draws its own, as chosen when saving.
 
 Only the visible knots are drawn on that layer, so its cost does not grow with the pattern.
 
@@ -45,9 +48,43 @@ The **Working guide** panel shows the number of base strings, knot rows and knot
 
 Ticked rows are kept apart from the pattern: painting cells does not disturb them. They belong to one pattern in one size and orientation. If the size, the base-string direction, the starting edge or the first-row direction changes, they are no longer shown and a message says so, because the same row number would then mean different knots. They come back if the change is undone, and are replaced as soon as a row is ticked on the changed chart. They are stored locally with the recovery data, not in the project file.
 
-## Print preview
+## PNG
 
-**Print preview** (Export panel) opens the pages at their real size. What it shows is what is printed: **Print / Save as PDF** opens the system print dialog on exactly these pages. Choose **A4** or **US Letter**, portrait or landscape, and which pages to include.
+**PNG…** (Export panel) opens the choices and a preview: the whole image, and its top-left corner at actual pixel size.
+
+- **Artwork only**: the design as drawn, one square per knot, without numbers, codes or lines.
+- **Numbered chart**: the pattern with **Include numbers** (on by default), **Knot lines**, **Counting lines** and the way knots are shown. The line choices and the codes start as the editor shows them; changing them here does not change the editor.
+- **Numbered as**: *Design view* counts columns and rows as the editor's rulers do. *Maker view* counts base strings and knot rows as the working guide does, with knot row 1 at the top and an arrow beside each row on the side where it starts. A row worked right to left keeps its string numbers. A line at the top of the image says which view it is.
+
+The numbers are in bands around the pattern and never cover a knot. The image is drawn from the whole current pattern, not copied from the screen: scrolling, zoom, the pointer, the followed row and the small overview are not in it. If an image adjustment is still converting, saving waits for the new pattern.
+
+The knot size is set in pixels and the size of the image is shown. An image is at most 8,192 pixels per side and 36 million pixels. Codes need knots of at least 12 pixels (18 with two-letter codes), knot lines 4 and counting lines 2. If the choices do not fit, nothing is left out or cropped: the dialog says what does not fit and offers a knot size that does, saving without codes, or the one-page chart PDF.
+
+## Chart, print and PDF
+
+**Chart, print and PDF** (Export panel) offers three outputs. It opens on the first; the other two are chosen explicitly and one is never replaced by another.
+
+| Output | What you get |
+| --- | --- |
+| **One connected chart (PDF)** | The whole working chart as one drawing, and a PDF of exactly one page. For working on screen. |
+| **Print on one sheet** | The whole chart fitted to one sheet of paper, as small as that takes. |
+| **Print tiled sheets** | Sheets at a readable knot size to assemble, with the masks and templates. |
+
+### One connected chart
+
+The whole chart in maker order: every base string and knot row in one drawing, with no page joins, repeated rows or registration marks. **Fit** shows the whole shape. The wheel, **+** and **−** zoom on the knot under the pointer, up to 64 pixels per knot; dragging and the arrow keys move the chart. String numbers stay along the top and row numbers down the left, with an arrow where each row starts. The bar names the knot under the pointer. **Go to knot row** brings a row to the middle, outlined, at a size where codes can be read. The place and zoom are remembered per chart while the application runs, so reopening the chart returns to it.
+
+**Save one-page chart PDF** writes the file directly; no print dialog is involved. The PDF has one page, as large as the chart needs at 5 mm per knot, with the chart numbered on all four sides, the row arrows, the first knot marked and, if chosen, the colour key beside the chart on the same page. It is a vector drawing: lines, numbers and codes stay sharp at any zoom. A PDF page can be at most 5,080 mm per side; a chart longer than that is drawn with smaller knots so that it is still one page (4,096 knots across come to about 1.2 mm per knot, to be zoomed on screen). Text uses the standard Helvetica font, which every PDF reader has; a character it does not have, in a pattern or colour name, is shown as a question mark.
+
+**Save row checklist (text)** saves every knot row in working order as a separate text file, so it never adds pages to the chart.
+
+### Print on one sheet
+
+The complete chart, numbered on all four sides, fitted to one A4 or US Letter sheet. The sheet and the panel say how large a knot prints. Below 2.5 mm the panel warns that this is too small to work from. Codes and knot lines that could not be read at the fitted size are not drawn, and the panel says so. The sheet is marked *Fitted to the sheet — not to scale*.
+
+### Print tiled sheets
+
+The sheets at their real size. What is shown is what is printed: **Print / Save as PDF** opens the system print dialog on exactly these sheets. Choose **A4** or **US Letter**, portrait or landscape, and which pages to include.
 
 | Pages | Content |
 | --- | --- |
@@ -67,7 +104,7 @@ A chart that does not fit one sheet at the chosen knot size is split over severa
 - string numbers along the top and bottom and row numbers on both sides, counted over the whole chart;
 - an arrow beside each row on the side where it starts, pointing the way it travels;
 - a dot above the first knot of the piece;
-- heavier lines after every fifth and tenth string and row, also counted over the whole chart.
+- heavier lines after every fifth and tenth string and row, also counted over the whole chart, when **Counting lines** is on. Masks and templates always have them.
 
 Neighbouring sheets repeat two strings or rows so they can be lined up. The repeated strings and rows are shaded on the later sheet and its heading says which they are and not to knot them again. Each knot is new work on exactly one sheet.
 
@@ -91,12 +128,21 @@ In the print dialog choose the same paper as in the preview and scale 100% or *A
 - `engine/printLayout.test.ts` checks that every string and row is new work on exactly one sheet, for small, wide, tall and multi-sheet patterns.
 - The preview was printed to PDF in headless Chrome for a small, a wide, a tall and a multi-sheet pattern on A4 and US Letter in both orientations. Each PDF had exactly one page per sheet at the chosen paper size, and no heading, chart or list ran past its sheet.
 
-**Not checked:** printing on paper, the Windows print dialog and PDF printer, measuring a printed sheet with a ruler, joining two sheets, and a maker following a row from a printed chart. The hand-written expectations are derived from the specification, not from a knotted piece.
+- `engine/chartPdf.test.ts` writes the one-page PDF for 4 × 3, 300 × 12, 12 × 300, 200 × 150, 500 × 500, 4,096 × 61 and 61 × 4,096 knots and checks that each file has one page object and a page count of one, that the page is within the 5,080 mm limit and contains the whole grid, its numbers and the key, and that the cross-reference table points at the objects. On a design with four differently coloured corners it checks the corner knots in all four orientations, the first and last numbers on every side, and one arrow per row on the side where the row starts. It checks each combination of knot lines and counting lines, and that codes are drawn only when asked for.
+- `engine/chartImage.test.ts` checks the bands for the numbers, the size limits, and that a size too small for codes or lines is reported instead of leaving them out. `editor/viewPrefs.test.ts` checks the defaults and that the three switches are stored independently.
+- In headless Chromium, on a 40 × 30 design with four differently coloured corners: all four combinations of the two kinds of lines, with numbers on and off, in colour and codes-only, left the canvas where it was, did not mark the project as changed and added no undo step, and were still set after a reload. The saved chart PNG and artwork PNG had the four corner colours at the four corners, in design view and in maker view with the base strings turned and the first row reversed. A PNG and a PDF requested immediately after changing the knot resolution had the new size.
+- The saved PDFs for 40 × 30, 500 × 500 and 4,096 × 61 knots were opened with Poppler (`pdfinfo`, `pdftoppm`): one page each, with the last row, its number and the colour key drawn at the far edge. The 500 × 500 file is 1.2 MB and took 0.7 s to write; the 4,096 × 61 file is 2 MB. The connected chart opened in under a second for both; thirty zoom steps to a single knot and a drag across the chart completed without errors, and the page's script memory was about 140 MB after the PDF was written. These are single runs on one machine, not a benchmark.
+- One-sheet printing to PDF gave one A4 page for all three patterns; tiled printing still gave one page per sheet.
+
+**Not checked:** the one-page PDF in Adobe Reader or on Windows, saving it through the Windows save dialog, the connected chart in WebView2, touch screens, printing on paper, the Windows print dialog and PDF printer, measuring a printed sheet with a ruler, joining two sheets, and a maker following a row from a printed chart. The hand-written expectations are derived from the specification, not from a knotted piece.
 
 ## Limits
 
 - The chart is rectangular, one knot per cell.
-- At the largest pattern size (250,000 knots) with a 2.5 mm knot size the preview takes several seconds to build, and printing its 48 chart sheets takes about a minute and produces a large PDF.
+- At the largest pattern size (250,000 knots) with a 2.5 mm knot size the tiled preview takes several seconds to build, and printing its 48 chart sheets takes about a minute and produces a large PDF. The one-page PDF does not have this cost.
+- The one-page PDF is for the screen. Its page is far larger than paper; printing it from a PDF reader shrinks or tiles it as that reader decides.
+- The one-sheet print has no colour key; the tiled sheets and the one-page PDF do.
+- The connected chart cannot be edited, and it does not show the ticked rows of the working guide.
 - Paper sizes are A4 and US Letter. The overlap is fixed at two strings or rows.
 - The overview map cannot be clicked to move the view.
-- The print settings and the swatch measurements are remembered while the application runs, not in the project.
+- The output choice, the print settings, the swatch measurements and the place in the connected chart are remembered while the application runs, not in the project.
