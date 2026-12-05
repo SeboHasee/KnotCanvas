@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { CanvasToolbar } from './components/CanvasToolbar'
 import { Inspector } from './components/Inspector'
 import { PatternCanvas } from './components/PatternCanvas'
+import { PngExport } from './components/PngExport'
 import { PrintPreview } from './components/PrintPreview'
 import { Sidebar } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
@@ -12,12 +13,12 @@ import { useEditor } from './state/useEditor'
 
 function App() {
   const editor = useEditor(platform)
-  const { undo, redo, save, openProject, setTool, zoomBy, printOpen } = editor
+  const { undo, redo, save, openProject, setTool, zoomBy, printOpen, pngOpen } = editor
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      // The print preview covers the editor; its own keys are handled there.
-      if (printOpen) return
+      // The print preview and the PNG choices cover the editor; their own keys are handled there.
+      if (printOpen || pngOpen) return
       const target = event.target as HTMLElement
       if (target.isContentEditable || /INPUT|TEXTAREA|SELECT/.test(target.tagName)) return
       const key = event.key.toLowerCase()
@@ -36,7 +37,7 @@ function App() {
     }
     window.addEventListener('keydown', keydown)
     return () => window.removeEventListener('keydown', keydown)
-  }, [openProject, printOpen, redo, save, setTool, undo, zoomBy])
+  }, [openProject, pngOpen, printOpen, redo, save, setTool, undo, zoomBy])
 
   const banner = !editor.adjusting ? null
     : !editor.knotsAllowed || !editor.colorsAllowed ? t('adjust.bannerInvalid')
@@ -57,6 +58,7 @@ function App() {
       <Inspector editor={editor} />
     </div>
     {printOpen && <PrintPreview editor={editor} />}
+    {pngOpen && <PngExport editor={editor} />}
   </div>
 }
 

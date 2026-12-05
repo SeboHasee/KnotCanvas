@@ -241,7 +241,7 @@ function ExportPanel({ editor }: PanelProps) {
     <div className="export-buttons">
       <button onClick={editor.exportSvgFile}>{t('export.svg')}</button>
       <button onClick={editor.exportCsvFile}>{t('export.csv')}</button>
-      <button onClick={editor.exportPngFile}>{t('export.png')}</button>
+      <button onClick={editor.openPngExport}>{t('export.png')}</button>
     </div>
     <p className="hint">{t('export.artHint')}</p>
   </div>

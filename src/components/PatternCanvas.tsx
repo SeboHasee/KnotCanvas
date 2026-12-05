@@ -22,7 +22,7 @@ type Props = { editor: Editor }
  */
 export function PatternCanvas({ editor }: Props) {
   const {
-    pattern, patternRef, chart, showGrid, showNumbers, chartMode, zoom, zoomMode, fitPercentRef, tool, selected, activeRow, cursor,
+    pattern, patternRef, chart, showKnotLines, showCountLines, showNumbers, chartMode, zoom, zoomMode, fitPercentRef, tool, selected, activeRow, cursor,
     applyCells, setSelected, setCursor,
   } = editor
   const painting = useRef(false)
@@ -52,8 +52,8 @@ export function PatternCanvas({ editor }: Props) {
   useEffect(() => { fitPercentRef.current = fitCell / 16 * 100 }, [fitCell, fitPercentRef])
 
   useEffect(() => {
-    if (canvasRef.current) drawPattern(canvasRef.current, pattern, showGrid)
-  }, [pattern, showGrid])
+    if (canvasRef.current) drawPattern(canvasRef.current, pattern, showKnotLines)
+  }, [pattern, showKnotLines])
 
   const redraw = useCallback(() => {
     const frame = frameRef.current
@@ -79,7 +79,7 @@ export function PatternCanvas({ editor }: Props) {
       originX: offsetX + canvas.offsetLeft - scroller.scrollLeft,
       originY: offsetY + canvas.offsetTop - scroller.scrollTop,
       cell, columns: pattern.width, rows: pattern.height,
-    }, { chart, mode: chartMode, showGrid, showNumbers, activeRow, cursor })
+    }, { chart, mode: chartMode, showKnotLines, showCountLines, showNumbers, activeRow, cursor })
 
     // The overview: the whole pattern, with the part that is on screen outlined.
     const overflow = scroller.scrollWidth > scroller.clientWidth + 1 || scroller.scrollHeight > scroller.clientHeight + 1
@@ -102,10 +102,10 @@ export function PatternCanvas({ editor }: Props) {
     mapContext.lineWidth = 1
     mapContext.strokeStyle = '#16161d'
     mapContext.strokeRect(shownLeft * scale + 2.5, shownTop * scale + 2.5, Math.max(1, (shownRight - shownLeft) * scale - 5), Math.max(1, (shownBottom - shownTop) * scale - 5))
-  }, [activeRow, cell, chart, chartMode, cursor, pattern.height, pattern.width, showGrid, showNumbers])
+  }, [activeRow, cell, chart, chartMode, cursor, pattern.height, pattern.width, showCountLines, showKnotLines, showNumbers])
 
   // Redrawn after the pattern itself, whenever anything it shows changes, and while panning.
-  useEffect(() => { redraw() }, [area, pattern, redraw])
+  useEffect(() => { redraw() }, [area, pattern, redraw, showKnotLines])
   useEffect(() => {
     const scroller = areaRef.current
     if (!scroller) return

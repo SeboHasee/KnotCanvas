@@ -9,14 +9,15 @@ const TOOLS: { tool: Tool; icon: string; label: MessageKey; title: MessageKey }[
 ]
 
 export function CanvasToolbar({ editor }: { editor: Editor }) {
-  const { tool, setTool, showGrid, setShowGrid, showNumbers, setShowNumbers, chartMode, setChartMode, zoom, zoomMode, zoomBy, zoomFit, zoomActual } = editor
+  const { tool, setTool, showKnotLines, setShowKnotLines, showCountLines, setShowCountLines, showNumbers, setShowNumbers, chartMode, setChartMode, zoom, zoomMode, zoomBy, zoomFit, zoomActual } = editor
   return <div className="canvas-toolbar">
     <div className="tool-group">
       {TOOLS.map(item => <button key={item.tool} className={tool === item.tool ? 'active' : ''} onClick={() => setTool(item.tool)} title={t(item.title)}>{item.icon} <span>{t(item.label)}</span></button>)}
     </div>
     <div className="tool-group">
-      <label><input type="checkbox" checked={showGrid} onChange={event => setShowGrid(event.target.checked)} /> {t('tool.grid')}</label>
-      <label><input type="checkbox" checked={showNumbers} onChange={event => setShowNumbers(event.target.checked)} /> {t('tool.numbers')}</label>
+      <label title={t('tool.knotLinesTitle')}><input type="checkbox" checked={showKnotLines} onChange={event => setShowKnotLines(event.target.checked)} /> {t('tool.knotLines')}</label>
+      <label title={t('tool.countLinesTitle')}><input type="checkbox" checked={showCountLines} onChange={event => setShowCountLines(event.target.checked)} /> {t('tool.countLines')}</label>
+      <label title={t('tool.numbersTitle')}><input type="checkbox" checked={showNumbers} onChange={event => setShowNumbers(event.target.checked)} /> {t('tool.numbers')}</label>
       <select className="chart-mode" aria-label={t('tool.chartMode')} title={t('tool.chartMode')} value={chartMode} onChange={event => setChartMode(event.target.value as ChartMode)}>
         <option value="color">{t('tool.modeColor')}</option>
         <option value="colorCodes">{t('tool.modeColorCodes')}</option>

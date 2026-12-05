@@ -21,6 +21,24 @@ export type ChartColor = {
   light: boolean;
 };
 
+/** How knots are identified on a chart: by colour, by colour and code, or by code alone. */
+export type ChartMode = 'color' | 'colorCodes' | 'codes';
+/** `design`: columns and rows as drawn. `maker`: base strings and knot rows as worked. */
+export type ChartView = 'design' | 'maker';
+
+/** A chart seen one way: a plain grid of colours with numbered columns and rows. */
+export type ChartGrid = {
+  view: ChartView;
+  columns: number;
+  rows: number;
+  /** Colour at `column`, `row`, both from zero. */
+  colorAt(column: number, row: number): ChartColor;
+  /** The way a row is worked. Null in the design view, where rows are not knot rows. */
+  directionOf(row: number): Direction | null;
+  /** Longest colour code in use, in characters. */
+  codeLength: number;
+};
+
 export type GuideRun = {
   color: ChartColor;
   length: number;
@@ -143,4 +161,41 @@ export function buildChart(pattern: Pattern, construction: ConstructionSettings)
     directionOf,
     row,
   };
+}
+
+/** The chart as drawn (`design`) or as worked (`maker`). Both read the same colours, so they cannot disagree. */
+export function chartGrid(chart: Chart, view: ChartView): ChartGrid {
+  const codeLength = chart.used.reduce((longest, color) => Math.max(longest, color.code.length), 1);
+  if (view === 'maker') {
+    return {
+      view, columns: chart.baseStrings, rows: chart.knotRows, codeLength,
+      colorAt: (column, row) => chart.colorAt(row, column),
+      directionOf: row => chart.directionOf(row),
+    };
+  }
+  return {
+    view,
+    columns: chart.rowsAlongDesignRows ? chart.baseStrings : chart.knotRows,
+    rows: chart.rowsAlongDesignRows ? chart.knotRows : chart.baseStrings,
+    codeLength,
+    colorAt: (column, row) => chart.colorAtDesign(column, row),
+    directionOf: () => null,
+  };
+}
+
+/**
+ * The row checklist as plain text: one line per knot row in working order,
+ * with the direction of travel and the colour runs as count × code.
+ */
+export function checklistText(chart: Chart, heading: string[]): string {
+  const lines = [...heading, ''];
+  for (const color of chart.used) lines.push(`${color.code} = ${color.name} (${color.count})`);
+  lines.push('');
+  const digits = String(chart.knotRows).length;
+  for (let index = 0; index < chart.knotRows; index++) {
+    const row = chart.row(index);
+    const runs = row.runs.map(run => `${run.length}x${run.color.code}`).join(' ');
+    lines.push(`[ ] ${String(row.number).padStart(digits)} ${row.direction === 'forward' ? '->' : '<-'} ${runs}`);
+  }
+  return lines.join('\r\n') + '\r\n';
 }

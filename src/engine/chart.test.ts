@@ -185,3 +185,38 @@ test('the signature changes with size and orientation but not with painted cells
   assert.notEqual(buildChart(labelled('backward'), DEFAULT_CONSTRUCTION).signature, base)
   assert.throws(() => buildChart({ ...pattern, cells: pattern.cells.map(() => 'missing') }, DEFAULT_CONSTRUCTION), /unknown palette color/)
 })
+
+test('the design and maker grids read the same knots in every orientation', async () => {
+  const { chartGrid } = await import('./chart.ts')
+  for (const axis of ['columns', 'rows'] as const) {
+    for (const from of ['start', 'end'] as const) {
+      const chart = buildChart(labelled('backward'), settings(axis, from))
+      const design = chartGrid(chart, 'design')
+      assert.deepEqual([design.columns, design.rows], [4, 3])
+      assert.deepEqual([design.colorAt(0, 0).name, design.colorAt(3, 0).name, design.colorAt(0, 2).name, design.colorAt(3, 2).name], ['c1r1', 'c4r1', 'c1r3', 'c4r3'])
+      assert.equal(design.directionOf(0), null)
+      const maker = chartGrid(chart, 'maker')
+      assert.deepEqual([maker.columns, maker.rows], [chart.baseStrings, chart.knotRows])
+      for (let row = 0; row < maker.rows; row++) {
+        for (let string = 0; string < maker.columns; string++) {
+          const { x, y } = chart.designCell(row, string)
+          assert.equal(maker.colorAt(string, row), design.colorAt(x, y))
+        }
+      }
+      // A row worked right to left keeps its string numbers: only the direction differs.
+      assert.deepEqual([maker.directionOf(0), maker.directionOf(1)], ['backward', 'forward'])
+    }
+  }
+  assert.equal(chartGrid(buildChart(labelled(), settings('rows', 'start')), 'maker').colorAt(0, 0).name, 'c1r3')
+})
+
+test('the row checklist lists every knot row in working order', async () => {
+  const { checklistText } = await import('./chart.ts')
+  const pattern: Pattern = {
+    id: 'p', name: 'Two', width: 3, height: 2, startingDirection: 'forward',
+    palette: [{ id: 'a', name: 'Red', hex: '#ff0000' }, { id: 'b', name: 'Blue', hex: '#0000ff' }],
+    cells: ['a', 'a', 'b', 'a', 'b', 'b'],
+  }
+  const lines = checklistText(buildChart(pattern, DEFAULT_CONSTRUCTION), ['Two']).split('\r\n')
+  assert.deepEqual(lines, ['Two', '', 'A = Red (3)', 'B = Blue (3)', '', '[ ] 1 -> 2xA 1xB', '[ ] 2 <- 2xB 1xA', ''])
+})

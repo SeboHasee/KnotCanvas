@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { Chart, ChartColor } from '../engine/chart'
+import { chartGrid } from '../engine/chart'
+import type { Chart, ChartColor, ChartMode } from '../engine/chart'
+import { MIN_LINE_CELL, imageGutter, minCodeCell } from '../engine/chartImage'
+import { renderChartImage } from '../editor/chartCanvas'
+import { ChartViewer } from './ChartViewer'
 import {
   MAX_CELL_MM, MAX_SHEETS, MIN_CELL_MM, SHEET, fitCell, layoutTiles, pageSize, paginate, paginateByLines,
 } from '../engine/printLayout'
@@ -9,10 +13,18 @@ import { lineWeight, rulerLabels } from '../editor/rulers'
 import { t } from '../i18n'
 import type { MessageKey } from '../i18n'
 import type { Pattern } from '../engine/pattern'
-import type { ChartMode, Editor } from '../state/useEditor'
+import type { Editor } from '../state/useEditor'
 
 type TileStyle = ChartMode | 'mask'
+/** `page`: one connected chart, saved as a one-page PDF. `sheet`: the whole chart fitted to one sheet of paper. `tiled`: readable-size sheets to assemble. */
+type Output = 'page' | 'sheet' | 'tiled'
 type Options = PageSetup & {
+  output: Output
+  /** A fine line around every knot, and the stronger lines after every fifth and tenth. Both start as the editor shows them. */
+  knotLines: boolean
+  countLines: boolean
+  /** List the colours beside the chart on the one-page PDF. */
+  pageKey: boolean
   overview: boolean
   working: boolean
   key: boolean
@@ -30,11 +42,15 @@ type Options = PageSetup & {
 }
 
 const DEFAULTS: Options = {
+  output: 'page', knotLines: true, countLines: false, pageKey: true,
   paper: 'a4', orientation: 'portrait', overview: true, working: true, key: true, checklist: false, mask: false, template: false,
   cell: 5, style: 'colorCodes', maskCodes: true, centreLines: true, knotWidth: 0, knotHeight: 0,
 }
 // The choices are kept while the application runs, so the preview reopens as it was left.
-let remembered = DEFAULTS
+let remembered: Options | null = null
+/** CSS pixels per millimetre; the one-sheet chart is laid out in these and drawn with three times as many pixels. */
+const PX_PER_MM = 96 / 25.4
+const PRINT_SCALE = 3
 
 const OVERLAP = 2
 const MAP_LIMIT = { columns: 24, rows: 12 } as const
@@ -91,8 +107,9 @@ function PageMap({ layout, tile }: { layout: TileLayout; tile: Tile }) {
 }
 
 /** One sheet's part of the chart as a drawing in millimetres, with numbers on all four sides. */
-function TileChart({ chart, tile, cellWidth, cellHeight, style, codes, centreLines, registration }: {
+function TileChart({ chart, tile, cellWidth, cellHeight, style, codes, centreLines, registration, knotLines, countLines }: {
   chart: Chart; tile: Tile; cellWidth: number; cellHeight: number; style: TileStyle; codes: boolean; centreLines: boolean; registration: boolean
+  knotLines: boolean; countLines: boolean
 }) {
   const { strings, rows } = tile
   const columns = strings.to - strings.from + 1
@@ -173,9 +190,9 @@ function TileChart({ chart, tile, cellWidth, cellHeight, style, codes, centreLin
     <rect x={left} y={top} width={number(gridWidth)} height={number(gridHeight)} fill="#ffffff" />
     {fills}
     <g className="tile-codes" fontSize={number(fontSize)}>{texts}</g>
-    <path d={lines[1]} className={filled ? 'line-knot on-color' : 'line-knot'} />
-    <path d={lines[5]} className="line-five" />
-    <path d={lines[10]} className="line-ten" />
+    {knotLines && <path d={countLines ? lines[1] : lines[1] + lines[5] + lines[10]} className={filled ? 'line-knot on-color' : 'line-knot'} />}
+    {countLines && <path d={lines[5]} className="line-five" />}
+    {countLines && <path d={lines[10]} className="line-ten" />}
     {strings.repeated > 0 && <rect className="repeat-band" x={left} y={top} width={number(strings.repeated * cellWidth)} height={number(gridHeight)} />}
     {rows.repeated > 0 && <rect className="repeat-band" x={left} y={top} width={number(gridWidth)} height={number(rows.repeated * cellHeight)} />}
     {centreLines && centreX > strings.from && centreX < strings.to + 1 &&
@@ -230,11 +247,120 @@ function tileNote(tile: Tile): string {
   return notes.join(' ')
 }
 
-/** The print preview: every sheet at its real size, exactly as it will be printed or saved as PDF. */
-export function PrintPreview({ editor }: { editor: Editor }) {
+type ModeProps = { editor: Editor; options: Options; set: (change: Partial<Options>) => void; head: ReactNode }
+
+function PaperFields({ options, set }: Pick<ModeProps, 'options' | 'set'>) {
+  return <div className="fields">
+    <label>{t('print.paper')} <select value={options.paper} onChange={event => set({ paper: event.target.value as Paper })}>
+      <option value="a4">{t('print.a4')}</option>
+      <option value="letter">{t('print.letter')}</option>
+    </select></label>
+    <label>{t('print.orientation')} <select value={options.orientation} onChange={event => set({ orientation: event.target.value as Orientation })}>
+      <option value="portrait">{t('print.portrait')}</option>
+      <option value="landscape">{t('print.landscape')}</option>
+    </select></label>
+  </div>
+}
+
+function ChartFields({ options, set, cell }: Pick<ModeProps, 'options' | 'set'> & { cell?: boolean }) {
+  return <>
+    <div className="fields">
+      {cell && <label>{t('print.cell')} <input type="number" min={MIN_CELL_MM} max={MAX_CELL_MM} step="0.5" value={options.cell || ''} onChange={event => set({ cell: Number(event.target.value) })} /></label>}
+      <label>{t('print.style')} <select value={options.style} onChange={event => set({ style: event.target.value as ChartMode })}>
+        <option value="colorCodes">{t('tool.modeColorCodes')}</option>
+        <option value="color">{t('tool.modeColor')}</option>
+        <option value="codes">{t('tool.modeCodes')}</option>
+      </select></label>
+    </div>
+    <label className="check"><input type="checkbox" checked={options.knotLines} onChange={event => set({ knotLines: event.target.checked })} /> {t('tool.knotLines')}</label>
+    <label className="check"><input type="checkbox" checked={options.countLines} onChange={event => set({ countLines: event.target.checked })} /> {t('tool.countLines')}</label>
+  </>
+}
+
+/** The whole working chart as one connected drawing to zoom and pan, saved as a PDF of exactly one page. */
+function ConnectedPreview({ editor, options, set, head }: ModeProps) {
+  const { chart, pattern, closePrintPreview, exportChartPdf, exportChecklist } = editor
+  const [saving, setSaving] = useState(false)
+  const grid = useMemo(() => chartGrid(chart, 'maker'), [chart])
+  const save = async () => {
+    setSaving(true)
+    try {
+      await exportChartPdf({ mode: options.style, knotLines: options.knotLines, countLines: options.countLines, key: options.pageKey })
+    } finally {
+      setSaving(false)
+    }
+  }
+  return <section className="print-preview" role="dialog" aria-label={t('print.title')}>
+    <aside className="print-controls">
+      {head}
+      <p className="hint">{t('page.intro', { strings: chart.baseStrings, rows: chart.knotRows })}</p>
+      <h4>{t('print.workingSettings')}</h4>
+      <ChartFields options={options} set={set} />
+      <label className="check"><input type="checkbox" checked={options.pageKey} onChange={event => set({ pageKey: event.target.checked })} /> {t('page.key')}</label>
+      <button className="wide primary" onClick={save} disabled={saving}>{t(saving ? 'page.saving' : 'page.save')}</button>
+      <p className="hint">{t('page.saveHint')}</p>
+      <button className="wide" onClick={exportChecklist}>{t('page.checklist')}</button>
+      <p className="hint">{t('page.checklistHint')}</p>
+      <button className="wide" onClick={closePrintPreview}>{t('print.close')}</button>
+      <p className="hint">{t('instructions.note')}</p>
+    </aside>
+    <ChartViewer grid={grid} mode={options.style} knotLines={options.knotLines} countLines={options.countLines} memoryKey={`${pattern.id}|${chart.signature}`} />
+  </section>
+}
+
+/** The whole chart fitted to one sheet of paper. Knots become as small as that takes, and the sheet says how small. */
+function OneSheetPreview({ editor, options, set, head }: ModeProps) {
+  const { chart, pattern, closePrintPreview, print } = editor
+  const { paper, orientation, style, knotLines, countLines } = options
+  const setup: PageSetup = useMemo(() => ({ paper, orientation }), [orientation, paper])
+  const fitted = useMemo(() => {
+    const page = pageSize(setup)
+    const grid = chartGrid(chart, 'maker')
+    const gutter = imageGutter(grid.rows, true)
+    // Two lines of explanation sit above the chart.
+    const area = { width: (page.width - 2 * SHEET.margin) * PX_PER_MM, height: (page.height - 2 * SHEET.margin - SHEET.header - SHEET.footer - 14) * PX_PER_MM }
+    const cell = Math.min(MAX_CELL_MM * PX_PER_MM, fitCell(grid.columns, grid.rows, {
+      width: area.width - gutter.left - gutter.right, height: area.height - gutter.top - gutter.bottom,
+    }))
+    const codes = style !== 'color' && cell >= minCodeCell(grid.codeLength)
+    const lines = knotLines && cell >= MIN_LINE_CELL
+    const width = grid.columns * cell + gutter.left + gutter.right
+    const height = grid.rows * cell + gutter.top + gutter.bottom
+    // Codes that cannot be read at this size are not drawn as specks: the colours are shown and the sheet says so.
+    const layers = { numbers: true, knotLines: lines, countLines, mode: codes ? style : 'color' as const }
+    const image = renderChartImage(grid, { cell, gutter, width, height, problems: [] }, layers, t('png.captionMaker'), PRINT_SCALE).toDataURL('image/png')
+    return { image, width: width / PX_PER_MM, height: height / PX_PER_MM, mm: cell / PX_PER_MM, codesLeftOut: style !== 'color' && !codes, linesLeftOut: knotLines && !lines }
+  }, [chart, countLines, knotLines, setup, style])
+  const small = fitted.mm < MIN_CELL_MM
+  const size = Number(fitted.mm.toFixed(fitted.mm < 1 ? 2 : 1))
+  return <section className="print-preview" role="dialog" aria-label={t('print.title')}>
+    <aside className="print-controls">
+      {head}
+      <p className="hint">{t('sheet.intro')}</p>
+      <PaperFields options={options} set={set} />
+      <h4>{t('print.workingSettings')}</h4>
+      <ChartFields options={options} set={set} />
+      <p className={small ? 'hint warning' : 'hint'} role="status">{t(small ? 'sheet.tooSmall' : 'sheet.size', { size, min: MIN_CELL_MM })}</p>
+      {fitted.codesLeftOut && <p className="hint warning" role="alert">{t('sheet.codesLeftOut')}</p>}
+      {fitted.linesLeftOut && <p className="hint warning" role="alert">{t('sheet.linesLeftOut')}</p>}
+      <button className="wide primary" onClick={print}>{t('print.print')}</button>
+      <button className="wide" onClick={closePrintPreview}>{t('print.close')}</button>
+      <p className="hint">{t('print.scaleHint')}</p>
+      <p className="hint">{t('instructions.note')}</p>
+    </aside>
+    <div className="print-pages">
+      <Sheet setup={setup} title={t('sheet.title')} name={pattern.name} page={1} pages={1}>
+        <p className="sheet-range">{t('sheet.facts', { baseStrings: chart.baseStrings, knotRows: chart.knotRows, size })} {t('print.arrows')}</p>
+        <p className="not-to-scale">{t('sheet.notToScale')}</p>
+        <img className="sheet-chart" src={fitted.image} alt={t('sheet.alt', { name: pattern.name })} style={{ width: `${number(fitted.width)}mm`, height: `${number(fitted.height)}mm` }} />
+      </Sheet>
+    </div>
+  </section>
+}
+
+/** Paper-sized sheets at a readable knot size: every sheet at its real size, exactly as it will be printed. */
+function TiledPreview({ editor, options, set, head }: ModeProps) {
   const { chart, pattern, construction, closePrintPreview, print } = editor
-  const [options, setOptions] = useState(remembered)
-  const set = (change: Partial<Options>) => setOptions(current => { remembered = { ...current, ...change }; return remembered })
   const { paper, orientation } = options
   const setup: PageSetup = useMemo(() => ({ paper, orientation }), [orientation, paper])
   const page = pageSize(setup)
@@ -242,12 +368,6 @@ export function PrintPreview({ editor }: { editor: Editor }) {
   const bodyWidth = page.width - 2 * SHEET.margin
   const cell = Math.min(MAX_CELL_MM, Math.max(MIN_CELL_MM, options.cell || MIN_CELL_MM))
   const swatchValid = options.knotWidth >= 1 && options.knotWidth <= 30 && options.knotHeight >= 1 && options.knotHeight <= 30
-
-  useEffect(() => {
-    const keydown = (event: KeyboardEvent) => { if (event.key === 'Escape') closePrintPreview() }
-    window.addEventListener('keydown', keydown)
-    return () => window.removeEventListener('keydown', keydown)
-  }, [closePrintPreview])
 
   const picture = useMemo(() => options.overview ? overviewPicture(pattern) : '', [options.overview, pattern])
   const grid = useMemo(() => layoutTiles(chart.baseStrings, chart.knotRows, { ...setup, cellWidth: cell, cellHeight: cell, overlap: OVERLAP }),
@@ -289,7 +409,8 @@ export function PrintPreview({ editor }: { editor: Editor }) {
           </div>}
           <TileChart chart={chart} tile={tile} cellWidth={cellWidth} cellHeight={cellHeight}
             style={kind === 'working' ? options.style : 'mask'} codes={kind === 'working' ? options.style !== 'color' : options.maskCodes}
-            centreLines={kind !== 'working' && options.centreLines} registration={kind !== 'working'} />
+            centreLines={kind !== 'working' && options.centreLines} registration={kind !== 'working'}
+            knotLines={kind !== 'working' || options.knotLines} countLines={kind !== 'working' || options.countLines} />
         </>,
       })
     }
@@ -351,18 +472,9 @@ export function PrintPreview({ editor }: { editor: Editor }) {
 
   return <section className="print-preview" role="dialog" aria-label={t('print.title')}>
     <aside className="print-controls">
-      <h2>{t('print.title')}</h2>
+      {head}
       <p className="hint">{t('print.intro')}</p>
-      <div className="fields">
-        <label>{t('print.paper')} <select value={options.paper} onChange={event => set({ paper: event.target.value as Paper })}>
-          <option value="a4">{t('print.a4')}</option>
-          <option value="letter">{t('print.letter')}</option>
-        </select></label>
-        <label>{t('print.orientation')} <select value={options.orientation} onChange={event => set({ orientation: event.target.value as Orientation })}>
-          <option value="portrait">{t('print.portrait')}</option>
-          <option value="landscape">{t('print.landscape')}</option>
-        </select></label>
-      </div>
+      <PaperFields options={options} set={set} />
       <h4>{t('print.pages')}</h4>
       {toggle('overview', 'print.overview')}
       {toggle('working', 'print.working')}
@@ -371,14 +483,7 @@ export function PrintPreview({ editor }: { editor: Editor }) {
       {toggle('mask', 'print.mask')}
       {toggle('template', 'print.template')}
       <h4>{t('print.workingSettings')}</h4>
-      <div className="fields">
-        <label>{t('print.cell')} <input type="number" min={MIN_CELL_MM} max={MAX_CELL_MM} step="0.5" value={options.cell || ''} onChange={event => set({ cell: Number(event.target.value) })} /></label>
-        <label>{t('print.style')} <select value={options.style} onChange={event => set({ style: event.target.value as ChartMode })}>
-          <option value="colorCodes">{t('tool.modeColorCodes')}</option>
-          <option value="color">{t('tool.modeColor')}</option>
-          <option value="codes">{t('tool.modeCodes')}</option>
-        </select></label>
-      </div>
+      <ChartFields options={options} set={set} cell />
       <p className="hint">{t('print.cellHint', { min: MIN_CELL_MM, max: MAX_CELL_MM })}</p>
       {(options.mask || options.template) && <>
         <h4>{t('print.maskSettings')}</h4>
@@ -405,4 +510,39 @@ export function PrintPreview({ editor }: { editor: Editor }) {
       {sheets.map((sheet, index) => <Sheet key={sheet.key} setup={setup} title={sheet.title} name={pattern.name} page={index + 1} pages={sheets.length} aside={sheet.aside}>{sheet.body}</Sheet>)}
     </div>
   </section>
+}
+
+const OUTPUTS: { output: Output; label: MessageKey; hint: MessageKey }[] = [
+  { output: 'page', label: 'output.page', hint: 'output.pageHint' },
+  { output: 'sheet', label: 'output.sheet', hint: 'output.sheetHint' },
+  { output: 'tiled', label: 'output.tiled', hint: 'output.tiledHint' },
+]
+
+/**
+ * The chart to work from. It opens as one connected chart; fitting it to one
+ * sheet or splitting it over sheets are separate choices and never happen on their own.
+ */
+export function PrintPreview({ editor }: { editor: Editor }) {
+  const { closePrintPreview } = editor
+  // The line choices start from the editor's view the first time; after that the preview keeps its own.
+  const [options, setOptions] = useState(() => remembered ?? { ...DEFAULTS, knotLines: editor.showKnotLines, countLines: editor.showCountLines })
+  const set = (change: Partial<Options>) => setOptions(current => { remembered = { ...current, ...change }; return remembered })
+
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => { if (event.key === 'Escape') closePrintPreview() }
+    window.addEventListener('keydown', keydown)
+    return () => window.removeEventListener('keydown', keydown)
+  }, [closePrintPreview])
+
+  const head = <>
+    <h2>{t('print.title')}</h2>
+    <div role="radiogroup" aria-label={t('output.title')}>
+      {OUTPUTS.map(item => <label key={item.output} className="check output-choice">
+        <input type="radio" name="print-output" checked={options.output === item.output} onChange={() => set({ output: item.output })} />
+        <span><strong>{t(item.label)}</strong><small>{t(item.hint)}</small></span>
+      </label>)}
+    </div>
+  </>
+  const Mode = options.output === 'page' ? ConnectedPreview : options.output === 'sheet' ? OneSheetPreview : TiledPreview
+  return <Mode editor={editor} options={options} set={set} head={head} />
 }

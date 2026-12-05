@@ -5,10 +5,10 @@ const MAX_BITMAP_SIDE = 4096
 
 /**
  * Paint the plain pattern onto a canvas: one square per knot and, optionally, a
- * light line between knots. This is the picture the editor shows under its
- * numbers and marks, and the picture PNG export saves.
+ * light line around each knot. This is the picture the editor shows under its
+ * numbers and marks, and, without the lines, the picture the artwork PNG saves.
  */
-export function drawPattern(canvas: HTMLCanvasElement, pattern: Pattern, showGrid: boolean): boolean {
+export function drawPattern(canvas: HTMLCanvasElement, pattern: Pattern, knotLines: boolean): boolean {
   const context = canvas.getContext('2d')
   if (!context) return false
   const size = Math.max(1, Math.min(16, Math.floor(MAX_BITMAP_SIDE / Math.max(pattern.width, pattern.height))))
@@ -21,7 +21,7 @@ export function drawPattern(canvas: HTMLCanvasElement, pattern: Pattern, showGri
       context.fillRect(x * size, y * size, size, size)
     }
   }
-  if (showGrid && size >= 4) {
+  if (knotLines && size >= 4) {
     context.strokeStyle = 'rgba(0,0,0,.2)'
     context.lineWidth = 1
     context.beginPath()

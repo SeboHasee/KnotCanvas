@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { buildChart } from '../engine/chart'
+import { buildChart, chartGrid, checklistText } from '../engine/chart'
+import type { ChartMode, ChartView } from '../engine/chart'
+import { planChartImage } from '../engine/chartImage'
+import type { ImageLayers } from '../engine/chartImage'
+import { chartPdf } from '../engine/chartPdf'
+import { renderChartImage } from '../editor/chartCanvas'
 import { drawPattern } from '../editor/patternBitmap'
+import { parseViewPrefs } from '../editor/viewPrefs'
+import type { ViewPrefs } from '../editor/viewPrefs'
 import { createPattern } from '../engine/pattern'
 import type { Pattern } from '../engine/pattern'
 import type { ConversionOptions } from '../engine/conversion'
@@ -27,8 +34,12 @@ const RECOVERY_CONSTRUCTION_KEY = 'knotcanvas-recovery-construction-v1'
 const PROGRESS_KEY = 'knotcanvas-progress-v1'
 
 export type Tool = 'pencil' | 'fill' | 'eyedropper'
-/** How knots are identified on the chart: by colour, by colour and code, or by code alone. */
-export type ChartMode = 'color' | 'colorCodes' | 'codes'
+// How the editor shows the pattern. Kept apart from the project: changing it is not an edit.
+const VIEW_KEY = 'knotcanvas-view-v1'
+export type { ChartMode }
+/** What a PNG shows: the plain design, or the numbered chart with the chosen layers at `cell` pixels per knot. */
+export type PngRequest = { kind: 'artwork' } | { kind: 'chart'; view: ChartView; layers: ImageLayers; cell: number }
+export type PdfRequest = { mode: ChartMode; knotLines: boolean; countLines: boolean; key: boolean }
 /** `fit` shows the whole pattern; `manual` uses the zoom percentage. */
 export type ZoomMode = 'fit' | 'manual'
 type Progress = { patternId: string; signature: string; done: number[] }
@@ -138,9 +149,10 @@ export function useEditor(platform: Platform) {
   const [zoomMode, setZoomMode] = useState<ZoomMode>('manual')
   // The percentage at which the whole pattern fits, reported by the canvas.
   const fitPercentRef = useRef(100)
-  const [showGrid, setShowGrid] = useState(true)
-  const [showNumbers, setShowNumbers] = useState(true)
-  const [chartMode, setChartMode] = useState<ChartMode>('color')
+  const [view, setView] = useState<ViewPrefs>(() => {
+    try { return parseViewPrefs(platform.storage.get(VIEW_KEY)) } catch { return parseViewPrefs(null) }
+  })
+  const [pngOpen, setPngOpen] = useState(false)
   // The knot row being followed, from zero, or null when the guide is not in use.
   const [followRow, setFollowRowState] = useState<number | null>(null)
   const [progress, setProgress] = useState<Progress | null>(() => readProgress(platform))
@@ -414,16 +426,21 @@ export function useEditor(platform: Platform) {
     }
   }, [platform, ready, snapshot])
 
+  /** Build and save an export from the pattern as it is once any conversion has finished. Resolves true when a file was written. */
   const exportFile = useCallback(async (build: () => SaveRequest | Promise<SaveRequest>) => {
     try {
-      if (!await ready('export')) return
+      if (!await ready('export')) return false
       const result = await platform.saveFile(await build())
       if (result === 'saved' && platform.kind === 'desktop') setMessage(t('msg.exported'))
+      return result === 'saved'
     } catch (error) {
       log.error('export failed', error)
       setMessage(t('msg.exportFailed', { reason: reason(error) }))
+      return false
     }
   }, [platform, ready])
+
+  const fileName = useCallback((suffix: string) => `${safeFileName(patternRef.current.name, t('file.fallbackName'))}${suffix}`, [])
 
   const exportSvgFile = useCallback(() => exportFile(() => ({
     suggestedName: 'pattern.svg', data: exportSvg(patternRef.current), mimeType: 'image/svg+xml',
@@ -435,15 +452,66 @@ export function useEditor(platform: Platform) {
     filterName: t('file.csvFilter'), extensions: ['csv'],
   })), [exportFile])
 
-  // Painted from the pattern itself, not copied from the screen, so it is right even before the editor has redrawn.
-  const exportPngFile = useCallback(() => exportFile(async () => {
-    const canvas = document.createElement('canvas')
-    const blob = drawPattern(canvas, patternRef.current, showGrid)
-      ? await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
-      : null
+  /**
+   * Save a PNG. Painted from the pattern itself, never copied from the screen, so the
+   * whole pattern is saved whatever is scrolled into view, and it is right even before the editor has redrawn.
+   */
+  const exportPng = useCallback((request: PngRequest) => exportFile(async () => {
+    let canvas: HTMLCanvasElement
+    if (request.kind === 'artwork') {
+      canvas = document.createElement('canvas')
+      if (!drawPattern(canvas, patternRef.current, false)) throw new Error(t('msg.canvasUnavailable'))
+    } else {
+      const grid = chartGrid(buildChart(patternRef.current, constructionRef.current), request.view)
+      const plan = planChartImage(grid.columns, grid.rows, grid.codeLength, request.layers, request.cell)
+      // The pattern can only differ from the one the dialog showed if a conversion finished in between.
+      if (plan.problems.length > 0) throw new Error(t('png.changed'))
+      canvas = renderChartImage(grid, plan, request.layers, t(request.view === 'maker' ? 'png.captionMaker' : 'png.captionDesign'))
+    }
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
     if (!blob) throw new Error(t('msg.canvasUnavailable'))
-    return { suggestedName: 'pattern.png', data: blob, mimeType: 'image/png', filterName: t('file.pngFilter'), extensions: ['png'] }
-  }), [exportFile, showGrid])
+    log.info('png export', { kind: request.kind, width: canvas.width, height: canvas.height, bytes: blob.size })
+    return {
+      suggestedName: fileName(request.kind === 'artwork' ? '.png' : '-chart.png'), data: blob, mimeType: 'image/png',
+      filterName: t('file.pngFilter'), extensions: ['png'],
+    }
+  }), [exportFile, fileName])
+
+  /** Open the PNG choices. Waits for a conversion in progress, so the preview shows the pattern that will be saved. */
+  const openPngExport = useCallback(async () => {
+    if (await ready('export')) setPngOpen(true)
+  }, [ready])
+  const closePngExport = useCallback(() => setPngOpen(false), [])
+
+  /** Save the whole working chart as one page of a vector PDF. */
+  const exportChartPdf = useCallback((request: PdfRequest) => exportFile(async () => {
+    const current = snapshot()
+    const made = buildChart(current.pattern, current.construction)
+    const started = performance.now()
+    const bytes = await chartPdf(made, {
+      ...request, name: current.pattern.name,
+      labels: {
+        title: t('print.working'),
+        facts: t('pdf.facts', { baseStrings: made.baseStrings, knotRows: made.knotRows, knots: made.totalKnots.toLocaleString(), colors: made.used.length }),
+        axes: t('pdf.axes'), key: t('print.key'), footer: t('print.footer', { name: current.pattern.name }),
+      },
+    })
+    log.info('chart pdf', { baseStrings: made.baseStrings, knotRows: made.knotRows, bytes: bytes.length, ms: Math.round(performance.now() - started) })
+    return {
+      suggestedName: fileName('-chart.pdf'), data: new Blob([bytes as BlobPart]), mimeType: 'application/pdf',
+      filterName: t('file.pdfFilter'), extensions: ['pdf'],
+    }
+  }), [exportFile, fileName, snapshot])
+
+  /** Save the row checklist as a text file, apart from the chart, so it never adds pages to it. */
+  const exportChecklist = useCallback(() => exportFile(() => {
+    const current = snapshot()
+    const made = buildChart(current.pattern, current.construction)
+    return {
+      suggestedName: fileName('-rows.txt'), mimeType: 'text/plain', filterName: t('file.logFilter'), extensions: ['txt'],
+      data: checklistText(made, [t('print.footer', { name: current.pattern.name }), t('print.checklistNote')]),
+    }
+  }), [exportFile, fileName, snapshot])
 
   /** Open the print preview, which lays out exactly what will be printed. */
   const openPrintPreview = useCallback(async () => {
@@ -701,6 +769,20 @@ export function useEditor(platform: Platform) {
   const zoomFit = useCallback(() => setZoomMode('fit'), [])
   const zoomActual = useCallback(() => { setZoom(100); setZoomMode('manual') }, [])
 
+  /** Change how the pattern is shown. Not an edit: the pattern, its undo steps and its saved state are untouched. */
+  const changeView = useCallback((change: Partial<ViewPrefs>) => setView(current => ({ ...current, ...change })), [])
+  useEffect(() => {
+    try {
+      platform.storage.set(VIEW_KEY, JSON.stringify(view))
+    } catch (error) {
+      log.warn('view choices could not be stored', error)
+    }
+  }, [platform, view])
+  const setShowKnotLines = useCallback((knotLines: boolean) => changeView({ knotLines }), [changeView])
+  const setShowCountLines = useCallback((countLines: boolean) => changeView({ countLines }), [changeView])
+  const setShowNumbers = useCallback((numbers: boolean) => changeView({ numbers }), [changeView])
+  const setChartMode = useCallback((mode: ChartMode) => changeView({ mode }), [changeView])
+
   // Ticked rows belong to one pattern in one size and orientation, and are never shown on different knots.
   // They are kept while the chart differs, so undoing the change brings them back; ticking a row on the new chart replaces them.
   const progressFits = progress !== null && progress.patternId === pattern.id && progress.signature === chart.signature
@@ -733,8 +815,9 @@ export function useEditor(platform: Platform) {
   }, [chart.signature, pattern.id, rowsDone])
 
   return {
-    pattern, patternRef, construction, chart, selected, tool, zoom, zoomMode, fitPercentRef, showGrid, showNumbers, chartMode, cursor, message,
-    width, height, colors, algorithm, dithering, source, busy, dirty, recoveryBlocked, printOpen,
+    pattern, patternRef, construction, chart, selected, tool, zoom, zoomMode, fitPercentRef, cursor, message,
+    showKnotLines: view.knotLines, showCountLines: view.countLines, showNumbers: view.numbers, chartMode: view.mode,
+    width, height, colors, algorithm, dithering, source, busy, dirty, recoveryBlocked, printOpen, pngOpen,
     hasLogFolder: Boolean(platform.openLogFolder),
     // While `adjusting`, the pattern follows the image settings; `conversionPending` means the newest result is still being made.
     adjusting, conversionPending: adjusting && imagePreview.pending, conversionError: imagePreview.error,
@@ -743,8 +826,8 @@ export function useEditor(platform: Platform) {
     activeRow, rowsDone,
     setKnotWidth, setKnotHeight, setLockAspect, setFit, setFollowRow, setRowDone,
     canUndo: history.past.length > 0, canRedo: history.future.length > 0,
-    setSelected, setTool, setShowGrid, setShowNumbers, setChartMode, setCursor, setWidth, setHeight, setColors, setAlgorithm, setDithering,
-    zoomBy, zoomFit, zoomActual, undo, redo, save, exportSvgFile, exportCsvFile, exportPngFile,
+    setSelected, setTool, setShowKnotLines, setShowCountLines, setShowNumbers, setChartMode, setCursor, setWidth, setHeight, setColors, setAlgorithm, setDithering,
+    zoomBy, zoomFit, zoomActual, undo, redo, save, exportSvgFile, exportCsvFile, exportPng, openPngExport, closePngExport, exportChartPdf, exportChecklist,
     openPrintPreview, closePrintPreview, print,
     createNew, openProject, importImage, clearImage, finishAdjusting, cancelAdjusting, resumeAdjusting,
     saveDebugLog, openLogFolder, rename, addColor, editColor, setStartingDirection, setConstruction,
