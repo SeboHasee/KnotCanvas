@@ -13,7 +13,14 @@ param(
   [string] $ExpectLogFile
 )
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class KnotCanvasNative {
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+}
+'@
 $Automation = [System.Windows.Automation.AutomationElement]
 $Everything = [System.Windows.Automation.Condition]::TrueCondition
 $Descendants = [System.Windows.Automation.TreeScope]::Descendants
@@ -134,29 +141,27 @@ function Answer-Confirmation($Button) {
     $candidate = Find-Dialog
     if ($candidate -and $candidate.FindFirst($Descendants, (Property $Automation::NameProperty $message))) { return $candidate }
   } 20
-  $target = Wait-For "an actionable $Button button of the confirmation" {
-    $script:confirmationCandidates = @()
-    foreach ($element in $dialog.FindAll($Descendants, (Property $Automation::NameProperty $Button))) {
-      try {
-        $type = $element.Current.ControlType
-        $pattern = $null
-        $invoke = $element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)
-        $legacy = $null
-        $hasLegacy = $element.TryGetCurrentPattern([System.Windows.Automation.LegacyIAccessiblePattern]::Pattern, [ref]$legacy)
-        $script:confirmationCandidates += "name=[$($element.Current.Name)] type=[$($type.ProgrammaticName)] class=[$($element.Current.ClassName)] id=[$($element.Current.AutomationId)] invoke=$invoke legacy=$hasLegacy"
-        if ($type -eq [System.Windows.Automation.ControlType]::Button -and ($invoke -or $hasLegacy)) {
-          return $element
-        }
-      } catch {
-        $script:confirmationCandidates += "unavailable: $_"
-      }
+  # The native message box may not expose Invoke. Try, in order: Invoke, a Win32 button click, then the keyboard.
+  $script:confirmationCandidates = @()
+  $answered = $false
+  foreach ($element in $dialog.FindAll($Descendants, (Property $Automation::NameProperty $Button))) {
+    try {
+      $pattern = $null
+      $handle = $element.Current.NativeWindowHandle
+      $script:confirmationCandidates += "name=[$($element.Current.Name)] type=[$($element.Current.ControlType.ProgrammaticName)] class=[$($element.Current.ClassName)] handle=$handle invoke=$($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern))"
+      if ($pattern) { $pattern.Invoke(); $answered = $true; break }
+      if ($handle -ne 0) { [KnotCanvasNative]::SendMessage([IntPtr]$handle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; $answered = $true; break }
+    } catch {
+      $script:confirmationCandidates += "unavailable: $_"
     }
-  } 10
-  $pattern = $null
-  if ($target.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
-    $pattern.Invoke()
-  } else {
-    $target.GetCurrentPattern([System.Windows.Automation.LegacyIAccessiblePattern]::Pattern).DoDefaultAction()
+  }
+  if (-not $answered) {
+    # Escape cancels and Enter chooses the default OK button of a message box.
+    $box = Find-Dialog
+    if (-not $box) { $box = $dialog }
+    try { $box.SetFocus() } catch { $script:confirmationCandidates += "focus failed: $_" }
+    Start-Sleep -Milliseconds 500
+    [System.Windows.Forms.SendKeys]::SendWait($(if ($Button -eq 'Cancel') { '{ESC}' } else { '{ENTER}' }))
   }
   Wait-For 'the confirmation to close' {
     $candidate = Find-Dialog

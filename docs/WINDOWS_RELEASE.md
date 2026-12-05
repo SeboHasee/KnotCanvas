@@ -8,7 +8,7 @@ A user then found on Windows that **New blank pattern**, **Convert to pattern** 
 
 The [next Windows run](https://github.com/SeboHasee/KnotCanvas/actions/runs/47518066130) built and launched the installer and showed the replacement confirmation, but its UI Automation test timed out locating the Cancel button despite the button appearing in the application's accessibility tree. The confirmation lookup has since been adjusted; the new test and the image conversion and portable checks remain to be verified on Windows.
 
-The [following run](https://github.com/SeboHasee/KnotCanvas/actions/runs/47519107082) found an element named Cancel, but it did not support the requested Invoke pattern. The smoke test now checks for an actionable button and records candidate control details if it cannot find one. The exact accessibility provider behavior and the remaining Windows checks still need verification.
+The [following run](https://github.com/SeboHasee/KnotCanvas/actions/runs/47519107082) found an element named Cancel, but it did not support the requested Invoke pattern. The managed UI Automation API has no legacy-accessibility pattern, so the smoke test now falls back to a Win32 button click and then the keyboard (Escape or Enter), and records candidate control details. The exact accessibility provider behavior and the remaining Windows checks still need verification.
 
 This is not a published release.
 
